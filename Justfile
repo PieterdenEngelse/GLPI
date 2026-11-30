@@ -182,6 +182,19 @@ right-taxonomy:
     mv "$out.tmp" "$out"
     echo "wrote $out ($(grep -c '"right"' "$out") entries)"
 
+# Test the repo's GLPI server module against this machine before copying it
+# into /etc/nixos: evaluates and builds a candidate system as you, compares it
+# with the running one, and names files the copy would leave untracked. No
+# root, no change to the system. See scripts/check-nixos.sh.
+check-nixos:
+    ./scripts/check-nixos.sh
+
+# The same check, then - only if the candidate builds, and only on an
+# explicit "y" - copy into /etc/nixos, git add, and nixos-rebuild switch.
+# Asks for sudo. The one command for getting a repo change onto this machine.
+install-nixos:
+    ./scripts/check-nixos.sh --install
+
 fmt:
     cargo fmt --all
 
@@ -252,6 +265,11 @@ deploy: build-release build-frontend-release
     if [ -d ~/.local/lib/glpi-inv/web ]; then mv ~/.local/lib/glpi-inv/web ~/.local/lib/glpi-inv/web.old; fi
     mv ~/.local/lib/glpi-inv/web.new ~/.local/lib/glpi-inv/web
     rm -rf ~/.local/lib/glpi-inv/web.old
+    # Then the GLPI server half, so one command covers both. When the repo's
+    # glpi.nix and the files beside it match /etc/nixos this prints one line
+    # and costs nothing; when they differ it tests the candidate system,
+    # shows what would change and installs only on an explicit "y".
+    ./scripts/check-nixos.sh --if-changed --install
 
 clean:
     cargo clean
