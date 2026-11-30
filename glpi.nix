@@ -83,6 +83,60 @@ let
       runHook postInstall
     '';
 
+    # The one dashboard card GLPI will not register for itself: software
+    # grouped by software category. See plugins/swcat/setup.php for why it is
+    # missing upstream and plugins/swcat/hook.php for why the card needs no
+    # provider code.
+    #
+    # It goes in $out/plugins/ - the SECOND entry of GLPI_PLUGINS_DIRECTORIES,
+    # after GLPI_MARKETPLACE_DIR - and deliberately not into the marketplace
+    # directory under stateDir. Plugin::load() reads both, but a plugin found
+    # beneath GLPI_MARKETPLACE_DIR is flagged marketplace-managed
+    # (Plugin.php:1653) and offered update and delete buttons that cannot work
+    # against a /nix/store path. Shipping it inside the package also keeps it
+    # declarative: no systemd-tmpfiles copy into state to drift or go stale.
+    #
+    # GLPI never writes into a plugin directory it did not install from the
+    # marketplace, and Plugin::registerPluginAutoloader() guards its PSR-4
+    # registration with is_dir($plugin_dir . '/src/'), so a read-only plugin
+    # of two files and no src/ is fine.
+    #
+    # Installing is still a one-time manual step, because plugin state is a
+    # row in glpi_plugins and not a file on disk:
+    #
+    #   sudo -u glpi glpi-console plugin:install swcat
+    #   sudo -u glpi glpi-console plugin:activate swcat
+    #
+    # Then add the card to a dashboard: Assets group, "Software by category".
+    # A recursive copy rather than per-file installs: the plugin now spans
+    # setup.php, hook.php, report/ (the Tools > Reports page) and templates/
+    # (its Twig), and GLPI resolves `@swcat/...` templates by scanning
+    # <plugin>/templates, so the layout has to be preserved verbatim.
+    postInstall = ''
+      mkdir -p $out/plugins/swcat
+      cp -r ${./glpi-plugins/swcat}/. $out/plugins/swcat/
+      chmod -R a+rX $out/plugins/swcat
+
+      # CMDB relation groups at the top of the icon picker (Setup > Asset
+      # definitions, Setup > Dropdowns > Dropdown definition). The picker
+      # groups by Tabler's categories, which sort by appearance; this adds
+      # eleven groups that sort by the relation a CI plays, ahead of them.
+      # A frontend file, not a table GLPI manages, so nothing derived breaks.
+      # --replace-fail makes a GLPI upgrade that moves this line fail the
+      # build instead of silently dropping the groups.
+      substituteInPlace $out/public/js/modules/Form/WebIconSelector.js \
+        --replace-fail '        icons.sort((a, b) => a.text.localeCompare(b.text));' \
+        "$(cat ${./glpi-icon-relations.js})"
+
+      # Icon aliases for the CMDB names Tabler lacks (vm, firewall, rack,
+      # cluster, ethernet), appended to every variant GLPI may serve -
+      # Html.php picks the .rtl one for right-to-left sessions, and the .min
+      # ones exist beside both.
+      for f in tabler.css tabler.min.css tabler.rtl.css tabler.rtl.min.css; do
+        cat ${./glpi-icon-aliases.css} >> $out/public/lib/$f
+      done
+    '';
+
     meta = {
       description = "IT asset management, issue tracking and service desk";
       homepage = "https://glpi-project.org/";
@@ -241,6 +295,25 @@ in
       '';
     };
 
+    initFileUser = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      example = "pde";
+      description = ''
+        The user glpi-inv runs as, if it should keep MariaDB system
+        variables across restarts. Null (the default) sets nothing up.
+
+        When set, this creates /var/lib/glpi-inv-init/persist.sql, owned by
+        that user, and points MariaDB's `init-file` at it, so a value set
+        through glpi-inv is replayed before any client connects. Point
+        glpi-inv's GLPI_INV_INIT_FILE at the same path.
+
+        The directory and the `init-file` setting are switched on together
+        deliberately: mysqld that cannot open its init-file does not start -
+        it logs "Can't create/write to file", aborts, and exits 1.
+      '';
+    };
+
     stateDir = lib.mkOption {
       type = lib.types.path;
       default = "/var/lib/glpi";
@@ -278,7 +351,42 @@ in
       "a+ ${cfg.stateDir}/files/_log - - - - u:${u}:rX"
       # Default ACL: applies to logs GLPI creates later.
       "a+ ${cfg.stateDir}/files/_log - - - - d:u:${u}:r"
-    ]) cfg.logReaders;
+    ]) cfg.logReaders
+    ++ lib.optionals (cfg.initFileUser != null) [
+        # The startup file glpi-inv keeps system variables in, replayed by
+        # MariaDB's init-file below. Owned by initFileUser because the dashboard runs
+        # as that user and rewrites this file; readable by the mysql group because
+        # mysqld is what replays it.
+        #
+        # The `f` rule is not decoration. An init-file mysqld cannot open does
+        # not degrade to "no settings applied": it logs
+        # "Can't create/write to file ... (Errcode: 2)", then "Aborting", and
+        # exits 1. Pointing MariaDB at a path that does not exist yet means the
+        # database does not come up.
+        #
+        # /var/lib and not /home: mysql.service runs ProtectHome=yes, so the
+        # server cannot see anything under /home whatever its mode says.
+        "d /var/lib/glpi-inv-init 0750 ${cfg.initFileUser} mysql -"
+        #
+        # 0644 user:primary-group and not 0640 user:mysql, which is what this rule asked
+        # for until the first write proved it could not hold. The app rewrites
+        # the file by rename, so the replacement gets the user's primary group,
+        # and that user is not a member of mysql - it cannot restore that group even if
+        # it tried. init_file.rs then forces 0644 deliberately, because a mode
+        # mysqld cannot read does not degrade gracefully: it aborts startup.
+        #
+        # `f` adjusts an existing file's mode as well as creating a missing one
+        # (measured: systemd-tmpfiles --create took a 0644 file to 0640 and
+        # left its contents alone), so the old rule did not merely describe the
+        # wrong state - it reimposed it at every boot, for the app to undo at
+        # the next write. Both modes are readable by mysqld, so the flip-flop
+        # broke nothing and simply left two components disagreeing for ever.
+        #
+        # The confinement is the directory's 0750 above, not this mode: with
+        # others denied at the directory, the file's world-read bit reaches
+        # nobody.
+        "f /var/lib/glpi-inv-init/persist.sql 0644 ${cfg.initFileUser} ${config.users.users.${cfg.initFileUser}.group} -"
+    ];
 
     # No password anywhere: ensureUsers creates the account with MariaDB's
     # unix_socket plugin, so the glpi OS user authenticates by being that user
@@ -329,6 +437,24 @@ in
       # The coherent alternatives are both loopbacks or skip-networking.
       # v4-only is the one option with no rationale behind it.
       settings.mysqld.bind-address = "127.0.0.1,::1";
+
+      # Replayed before any client can connect, so GLPI never sees the
+      # pre-init values. This is the ONLY way a SET GLOBAL survives a restart
+      # on this host: MariaDB has no SET PERSIST and no mysqld-auto.cnf (that
+      # is MySQL 8), and a drop-in cannot be used because mysqld runs
+      # --defaults-file=/etc/my.cnf, which replaces the whole search path.
+      #
+      # It covers only what SET GLOBAL can set. A startup-only variable still
+      # belongs in settings.mysqld above, which is read earlier and is the
+      # only thing that can set it at all.
+      #
+      # glpi-inv owns the file's contents and rewrites it whole; point
+      # GLPI_INV_INIT_FILE at this same path. A statement that fails here
+      # does not stop the server, but the rest of the file is then skipped -
+      # which is why the app validates every value against the running server
+      # before writing it.
+      settings.mysqld.init-file = lib.mkIf (cfg.initFileUser != null) "/var/lib/glpi-inv-init/persist.sql";
+
 
       ensureDatabases = [ "glpi" ];
       ensureUsers = [
@@ -452,11 +578,31 @@ in
             port = cfg.port;
           }
         ]
-        ++ lib.optional cfg.lan.enable {
-          addr = "0.0.0.0";
-          port = cfg.lan.port;
-          ssl = true;
-        };
+        # BOTH families, and the second one is not symmetry for its own sake.
+        #
+        # avahi publishes an A *and* an AAAA for this host, so `nixos.local`
+        # resolves to either. A v4-only listener survives on this machine only
+        # because configuration.nix sets `nssmdns4` and not `nssmdns6`, so the
+        # local resolver never returns the AAAA. A client that does mDNS
+        # natively and dual-stack - Windows and macOS both do - can get the
+        # AAAA and hit a connection refused against a name that resolved
+        # perfectly. Untestable from the server, because the server is the one
+        # host configured not to ask.
+        #
+        # Costs no certificate work: the cert carries DNS names and no IP SAN,
+        # so it covers either family. allowedTCPPorts covers both already.
+        ++ lib.optionals cfg.lan.enable [
+          {
+            addr = "0.0.0.0";
+            port = cfg.lan.port;
+            ssl = true;
+          }
+          {
+            addr = "[::]";
+            port = cfg.lan.port;
+            ssl = true;
+          }
+        ];
 
         # addSSL, even though the listen entry above already says ssl = true.
         # Setting the listener is NOT enough: nginx/default.nix derives
@@ -500,6 +646,25 @@ in
           fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
           fastcgi_param DOCUMENT_ROOT $document_root;
           fastcgi_param PATH_INFO $fastcgi_path_info;
+        '';
+
+        # nginx's own counters, which glpi-inv's /perf/nginx page reads.
+        #
+        # An EXACT match, and that matters twice. nginx resolves `=` ahead of
+        # every regex and prefix, so this cannot be shadowed by the blocks
+        # either side of it and needs no `priority` the way the fastcgi block
+        # above does. And glpi-inv finds the path by scanning the generated
+        # config for the `location` line enclosing `stub_status`, accepting
+        # only literal forms - a regex location is read as "not findable" and
+        # the counters panel would stay hidden with nothing to say why.
+        #
+        # Loopback only. The vhost's other listener is 0.0.0.0:443 and
+        # connection counts are not something to publish to the LAN; glpi-inv
+        # reaches this from 127.0.0.1, so it gets the 200.
+        locations."= /nginx_status".extraConfig = ''
+          stub_status;
+          allow 127.0.0.1;
+          deny all;
         '';
 
         # There is deliberately NO `location ~ \.php$ { return 404; }` here.

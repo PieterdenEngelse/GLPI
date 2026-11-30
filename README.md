@@ -13,6 +13,7 @@ almost always means looking at the other.
 
 ```
 glpi.nix  glpi-agent.nix  CLIENTS.md              the server
+glpi-plugins/  glpi-icon-*.{js,css}               files glpi.nix builds in
 backend/  frontend/  tools/  systemd/             the dashboard
 docs/                                             the written-up research
 ```
@@ -37,6 +38,9 @@ a broken system.
 |---|---|
 | `glpi.nix` | the GLPI package + module: PHP env, nginx, MariaDB, optional LAN TLS, cron |
 | `glpi-agent.nix` | the inventory agent module |
+| `glpi-plugins/swcat/` | the "Software by category" dashboard card and the CMDB reports, built into the package |
+| `glpi-icon-relations.js` | CMDB relation groups added to the top of GLPI's icon picker |
+| `glpi-icon-aliases.css` | `ti-vm`, `ti-firewall`, `ti-rack`, `ti-cluster`, `ti-ethernet`: aliases for names Tabler lacks |
 | `docs/gl-net.md` | working notes, design reasoning, and the traps |
 | `docs/gl-client-serv.md` | the ordered setup manual, server through clients |
 | `docs/gl-screens.md` | making and adjusting GLPI's own screens, and the capacity toggle that purges data |
@@ -45,7 +49,10 @@ a broken system.
 
 ## Usage
 
-Drop both files beside your `configuration.nix` and wire them in:
+Drop both modules beside your `configuration.nix`, together with
+`glpi-plugins/` and the two `glpi-icon-*` files - `glpi.nix` builds them into
+the package by relative path. If `/etc/nixos` is a git repo, `git add` them
+too: a flake cannot see an untracked file. Then wire the modules in:
 
 ```nix
 imports = [

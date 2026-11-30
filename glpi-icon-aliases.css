@@ -1,0 +1,14 @@
+
+/*!
+ * glpi.nix: icon aliases for CMDB names Tabler Icons does not have.
+ * Each draws an existing Tabler glyph, so `ti ti-vm` etc. render anywhere
+ * GLPI shows an icon. Codepoints are Tabler 3.35.0's (GLPI 12.0.1).
+ * Same list as glpi-icon-relations.js and glpi-inv's /inv/icons - change
+ * the three together. If a future Tabler adds a real icon with one of these
+ * names, this rule wins, because it is appended after Tabler's own.
+ */
+.ti-vm:before { content: "\fa97"; }          /* cube */
+.ti-firewall:before { content: "\ef7a"; }    /* wall */
+.ti-rack:before { content: "\f07c"; }        /* server-2 */
+.ti-cluster:before { content: "\ee17"; }     /* box-multiple */
+.ti-ethernet:before { content: "\f00a"; }    /* plug-connected */
