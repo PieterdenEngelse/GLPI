@@ -1,41 +1,53 @@
 #!/usr/bin/env python3
-"""Fail when an info panel hides text behind a tab strip.
+"""Fail when an info panel's tab strip is wider than the modal that holds it.
 
-THE RULE: no sections. A tab strip that hides text the reader could already
-see is a click that buys nothing, so the sections belong in the body where
-they show unclicked.
+SECTIONS ARE PERMITTED. Until 2026-11-30 this script enforced "no sections at
+all": any panel whose `InfoSection` bodies were string literals failed and was
+told to fold them into the body. That prohibition is lifted. What is kept is
+the only part of it that was about rendering rather than taste - a strip that
+does not fit the modal - and that now governs every panel again rather than
+just the one exempted from the ban.
 
-This replaces a width budget plus two floors, which between them asked
-whether a strip was too wide or too thin but never whether it should exist.
-Measuring the corpus settled that: the largest panel held 2009 characters
-across its tabs - about eighteen lines at the modal's width - so every one of
-the 53 fitted a window unscrolled and none of them needed a strip. There was
-no threshold to find, which is why there is no threshold here.
+The argument the ban rested on is still worth knowing, because it is the
+reason to think before adding a strip rather than a reason the check should
+stop you: a tab hides text the reader could already see, so it is a click
+that buys nothing unless the panel genuinely has more to say than a screen
+holds. Measured when the ban went in, the largest panel held 2009 characters
+across its tabs - about eighteen lines at the modal's width - so none of the
+53 then in the corpus needed a strip. That is an argument for writing short
+panels, not for the component's `sections` being unreachable.
 
-THE ONE EXEMPTION is a panel whose section bodies are not string literals -
-sec.rs builds its sections per tile from `&tile.cannot_check`. Those cannot
-be folded into a static body, so they keep their strip and are the only
-thing the width budget below still governs.
+THE BUDGET IS DERIVED FROM THE MODAL'S GEOMETRY, not from the worst panel
+that happens to exist. `InfoButton`'s strip is `flex-nowrap overflow-x-auto`:
+too many tabs, or headings written as sentences, and it scrolls sideways. The
+component keeps its own scroller so the tabs stay reachable, but a strip that
+needs scrolling is a panel the reader has to work to see all of, and the
+headings are the cheap thing to change.
 
-THE WIDTH BUDGET, kept for that case. `InfoButton`'s strip is
-`flex-nowrap overflow-x-auto`: too many tabs, or headings written as
-sentences, and it scrolls sideways. From the generated stylesheet, `.tab` is
-`--tab-p: .75rem` (24px of padding per tab) at `font-size: .875rem`, and the
-modal is `max-w-lg sm:max-w-2xl lg:max-w-3xl` with `p-5`, so its content box
-is 472 / 632 / 728px. Taking the middle one - below `sm` the window is
-genuinely narrow and scrolling is the acknowledged fallback - and ~7px per
-character at 14px:
+From the generated stylesheet, `.tab` is `--tab-p: .75rem` (24px of padding
+per tab) at `font-size: .875rem`, and the modal is
+`max-w-lg sm:max-w-2xl lg:max-w-3xl` with `p-5`, so its content box is
+472 / 632 / 728px. Taking the middle one - below `sm` the window is genuinely
+narrow and scrolling is the acknowledged fallback - and ~7px per character at
+14px:
 
     width ~= 7 * cost - 11 * tabs      where cost = chars + 5 per tab
 
 632px lands at cost ~95 for three to five tabs, which is the cap below. The
-7px figure is an ESTIMATE from the font size, not a measurement; to check it,
-paste scripts/measure-info-tabs.js into the console on a page with an info
-panel.
+corpus median was 62 when it was last measured, so this is a CEILING AND NOT
+A TARGET: a panel sitting at 94 is one heading away from failing and reads as
+a scroll bar waiting to happen.
 
-GRANDFATHERING IS GONE. It held eleven panels that predated the width budget;
-all eleven lost their strips when the rule above was applied, so the list
-emptied itself and the mechanism went with it.
+The 7px figure is an ESTIMATE from the font size, not a measurement; the
+docstring says so rather than pretending otherwise. To check it, paste
+scripts/measure-info-tabs.js into the console on a page with an info panel.
+
+NOT RESTORED WITH THE SECTIONS: MIN_TABS and FLOOR, which failed a strip for
+being too thin rather than too wide, and GRANDFATHERED, whose eleven names
+all lost their strips before the ban and which would be a list of nothing.
+Those were separate prohibitions on tabs and lifting the ban does not bring
+them back. A body that is not a string literal is measured like any other -
+it has headings, which is all the width budget reads.
 """
 
 import re
@@ -95,41 +107,24 @@ def panels():
 
 
 def main() -> int:
-    tabbed = []
     over = []
-    runtime = 0
+    measured = 0
     worst = 0
     for path, line, sections in panels():
         headings = [h for h, _ in sections]
-        bodies = [b for _, b in sections]
+        cost = sum(len(h) for h in headings) + PER_TAB * len(headings)
+        measured += 1
+        if cost <= BUDGET:
+            worst = max(worst, cost)
+        else:
+            over.append((cost, path, line, headings))
 
-        # A section built at runtime cannot be folded into a static body.
-        # That panel keeps its strip, and is the only one still measured.
-        if any(b is None for b in bodies):
-            runtime += 1
-            cost = sum(len(h) for h in headings) + PER_TAB * len(headings)
-            if cost <= BUDGET:
-                worst = max(worst, cost)
-            else:
-                over.append((cost, path, line, headings))
-            continue
-
-        tabbed.append((path, line, headings))
-
-    if not tabbed and not over:
+    if not over:
         print(
-            f"info tabs: ok - no tabbed panels except {runtime} built at "
-            f"runtime, worst {worst} against budget {BUDGET}"
+            f"info tabs: ok - {measured} tabbed panel(s), "
+            f"worst {worst} against budget {BUDGET}"
         )
         return 0
-
-    for path, line, headings in tabbed:
-        rel = path.relative_to(ROOT.parent.parent.parent)
-        held = "sections"
-        print(f"{rel}:{line}: {len(headings)} {held} behind a tab strip")
-        for h in headings:
-            print(f"        {h}")
-        print("    fold them into the body - it already shows unclicked")
 
     for cost, path, line, headings in sorted(over, reverse=True):
         rel = path.relative_to(ROOT.parent.parent.parent)
