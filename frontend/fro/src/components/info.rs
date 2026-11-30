@@ -297,7 +297,22 @@ pub fn InfoButton(
                     // height at 768px wide and fitted at 1024. Cutting the
                     // text instead would have been answering a layout problem
                     // by deleting content.
-                    class: "max-h-[90vh] w-full max-w-lg overflow-x-hidden overflow-y-auto rounded-box border border-base-300 bg-base-100 p-5 shadow-2xl sm:max-w-2xl lg:max-w-3xl xl:max-w-5xl",
+                    // whitespace-normal: EVERY panel opened from a stat tile
+                    // clipped its own text without it, and the cause is not
+                    // in this file. daisyUI sets `white-space: nowrap` on
+                    // `.stat-title`, StatTile renders the button inside that
+                    // div, and `white-space` inherits - `position: fixed`
+                    // moves where the panel is drawn, never where it sits in
+                    // the document. So the body became one unwrapped line and
+                    // `overflow-x-hidden` below cut it off mid-sentence, with
+                    // no scrollbar to say anything was missing: measured at
+                    // 3259px of text in a 982px box. Set here rather than on
+                    // each paragraph so the body, every section and the links
+                    // are covered by one declaration, and panels opened from
+                    // a panel header - which never inherited it - are
+                    // unaffected. stat_tile.rs carries the same note for
+                    // `.stat-desc`, which is the same trap one level up.
+                    class: "max-h-[90vh] w-full max-w-lg overflow-x-hidden overflow-y-auto whitespace-normal rounded-box border border-base-300 bg-base-100 p-5 shadow-2xl sm:max-w-2xl lg:max-w-3xl xl:max-w-5xl",
                     onclick: move |e: Event<MouseData>| e.stop_propagation(),
 
                     div { class: "mb-3 flex items-start justify-between gap-3",
