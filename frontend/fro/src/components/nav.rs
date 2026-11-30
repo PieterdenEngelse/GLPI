@@ -215,6 +215,7 @@ pub fn is_active(dest: &Route, current: &Route) -> bool {
                 | Route::InvSoftware {}
                 | Route::InvNetwork {}
                 | Route::InvRefused {}
+                | Route::InvIcons {}
         ),
         Route::TemplateRow {} => matches!(
             current,
@@ -295,7 +296,8 @@ pub fn children(current: &Route) -> Vec<Node> {
         | Route::InvHardware {}
         | Route::InvSoftware {}
         | Route::InvNetwork {}
-        | Route::InvRefused {} => vec![
+        | Route::InvRefused {}
+        | Route::InvIcons {} => vec![
             // First, matching GLPI's own asset tabs.
             leaf(
                 Route::InvGeneral {},

@@ -10,9 +10,9 @@
 //! before the router ever ran.
 use crate::components::{GlobalErrorBar, Header, Sidebar, SidebarOpen};
 use crate::pages::{
-    About, Agents, Computers, Db, Home, Inv, InvGeneral, InvHardware, InvNetwork, InvRefused,
-    InvSoftware, Logs, Netw, NetwProxy, PageNotFound, Perf, PerfHistory, PerfNginx, PerfPhp,
-    Reports, Rights, Screens, Sec, Status, TemplateForm, TemplateMessage, TemplateRow,
+    About, Agents, Computers, Db, Home, Inv, InvGeneral, InvHardware, InvIcons, InvNetwork,
+    InvRefused, InvSoftware, Logs, Netw, NetwProxy, PageNotFound, Perf, PerfHistory, PerfNginx,
+    PerfPhp, Reports, Rights, Screens, Sec, Status, TemplateForm, TemplateMessage, TemplateRow,
     TemplateValues,
 };
 use dioxus::prelude::*;
@@ -66,6 +66,10 @@ pub enum Route {
         InvNetwork {},
         #[route("/inv/refused")]
         InvRefused {},
+        // Not in the sidebar: reached only from the "icons" link on the
+        // Dropdowns tile in /inv/general, which is where its question comes up.
+        #[route("/inv/icons")]
+        InvIcons {},
         #[route("/rights?:tab")]
         Rights { tab: String },
         // Two arguments: the page strip and the one strip inside it. The
@@ -155,6 +159,7 @@ impl Route {
             Route::InvSoftware {} => "Software",
             Route::InvNetwork {} => "Network",
             Route::InvRefused {} => "Refused",
+            Route::InvIcons {} => "Icons",
             Route::Rights { .. } => "Rights",
             Route::Db { .. } => "DB",
             Route::Netw {} => "Netw",

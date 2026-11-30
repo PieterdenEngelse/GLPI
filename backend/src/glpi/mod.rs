@@ -30,6 +30,7 @@ use serde::Deserialize;
 
 pub mod agents;
 pub mod computers;
+pub mod dropdowns;
 pub mod entities;
 pub mod groups;
 pub mod hazard;
@@ -252,6 +253,46 @@ impl Client {
             bail!("GLPI {url} returned {status}: {body}");
         }
         Ok(true)
+    }
+
+    /// How many rows a v2.3 collection holds, or `None` if GLPI refuses it.
+    ///
+    /// One request for one row: the total is in `Content-Range`, never in the
+    /// body, which is a bare array. GLPI sends the header on every collection
+    /// answer, an empty one included - `0-0/0`, measured on 12.0.1 across all
+    /// 68 dropdown types. 403 is the only answer read as a refusal, for the
+    /// reason `permits` gives: "not for you" and "no such route" are
+    /// different findings, so anything else that is not a success is an
+    /// error.
+    ///
+    /// A success with no readable header is an error too, not a zero. Falling
+    /// back to the body's length would report at most 1 for every type -
+    /// limit=1 - and look entirely plausible.
+    pub async fn count(&self, path: &str) -> Result<Option<i64>> {
+        let url = format!(
+            "{}/api.php/{}/{}?start=0&limit=1",
+            self.base,
+            HL_DEFAULT.trim_matches('/'),
+            path.trim_start_matches('/')
+        );
+        let (status, content_range, body) = self.fetch(&url).await?;
+        if status == reqwest::StatusCode::FORBIDDEN {
+            return Ok(None);
+        }
+        if !status.is_success() {
+            bail!("GLPI {url} returned {status}: {body}");
+        }
+        let total = content_range
+            .as_deref()
+            .and_then(parse_content_range)
+            .map(|(_, _, total)| total)
+            .with_context(|| {
+                format!(
+                    "GLPI {url} answered {status} without a readable Content-Range \
+                     ({content_range:?}), so how many rows it holds is unknown"
+                )
+            })?;
+        Ok(Some(total))
     }
 
     /// GET a v2.3 path, e.g. "Inventory/Agent", walking it to the end.

@@ -26,9 +26,10 @@
 //! Sizes are GLPI's own units - megabytes for disks and memory, megahertz for
 //! processors - converted for display here and nowhere else, so what the
 //! backend serves still matches what GLPI stores.
-use crate::api::{self, HardwareRow, NetworkRow, SoftwareRow};
+use crate::api::{self, Dropdown, HardwareRow, NetworkRow, SoftwareRow};
 use crate::components::{InfoLink, InfoSection, Panel, RefreshControl, StatTile};
 use dioxus::prelude::*;
+use dioxus_router::Link;
 
 /// How often the three fleet views refetch, matching the other pages.
 const REFRESH_MS: u32 = 5 * 60 * 1000;
@@ -117,13 +118,24 @@ pub fn Inv() -> Element {
 #[component]
 pub fn InvGeneral() -> Element {
     let mut groups = use_resource(|| async move { api::fetch_groups().await });
+    let mut dropdowns = use_resource(|| async move { api::fetch_dropdowns().await });
 
     use_future(move || async move {
         loop {
             gloo_timers::future::TimeoutFuture::new(REFRESH_MS).await;
             groups.restart();
+            dropdowns.restart();
         }
     });
+
+    // Whether the dropdown list is unfolded under the tile row.
+    let open = use_signal(|| false);
+
+    // The tile row renders once either figure is in, so neither waits on the
+    // other and a failing one cannot hide the one that worked. Each failure
+    // still gets its own Unreachable below - never an absent tile alone.
+    let any_tile = matches!(&*groups.read_unchecked(), Some(Ok(_)))
+        || matches!(&*dropdowns.read_unchecked(), Some(Ok(_)));
 
     rsx! {
         Panel {
@@ -139,12 +151,9 @@ pub fn InvGeneral() -> Element {
                   this section is fleet-wide throughout - every view here is one pass over \
                   the estate rather than a machine picker."
                 .to_string(),
-            match &*groups.read_unchecked() {
-                Some(Err(e)) => rsx! {
-                    Unreachable { what: "groups".to_string(), error: e.clone() }
-                },
-                Some(Ok(list)) => rsx! {
-                    div { class: "stats stats-vertical sm:stats-horizontal mb-5 w-full border border-base-300 bg-base-100 shadow-sm",
+            if any_tile {
+                div { class: "stats stats-vertical sm:stats-horizontal mb-5 w-full border border-base-300 bg-base-100 shadow-sm",
+                    if let Some(Ok(list)) = &*groups.read_unchecked() {
                         StatTile {
                             title: "Groups".to_string(),
                             value: list.len().to_string(),
@@ -163,7 +172,10 @@ pub fn InvGeneral() -> Element {
                                      Nothing stops one group doing both, and GLPI gives no \
                                      hint on the list which of the two a given group was \
                                      made for - the free-text comment on it is usually the \
-                                     only place anyone wrote that down. Membership can also \
+                                     only place anyone wrote that down. The equipment job \
+                                     is why groups sit on an inventory page: in CMDB terms \
+                                     a group answers who owns or runs a configuration item, \
+                                     which no agent can report. Membership can also \
                                      be fed from a directory rather than typed in, and in \
                                      that case an edit made in GLPI is overwritten at the \
                                      next synchronisation.",
@@ -190,7 +202,8 @@ pub fn InvGeneral() -> Element {
                                      substitutes for the other - which is why a machine \
                                      with an owning group can still have nobody on the hook \
                                      for it, and why looking at only one of the two reads \
-                                     as a gap that is not there.",
+                                     as a gap that is not there. On an asset's own form in \
+                                     GLPI these are the Group and Group in charge fields.",
                                 ),
                                 InfoSection::new(
                                     "Eight switches",
@@ -220,6 +233,24 @@ pub fn InvGeneral() -> Element {
                             links: vec![InfoLink::new("Groups", "front/group.php")],
                         }
                     }
+                    if let Some(Ok(list)) = &*dropdowns.read_unchecked() {
+                        DropdownsTile { list: list.clone(), open }
+                    }
+                }
+            }
+            if open() {
+                if let Some(Ok(list)) = &*dropdowns.read_unchecked() {
+                    DropdownList { list: list.clone() }
+                }
+            }
+            if let Some(Err(e)) = &*dropdowns.read_unchecked() {
+                Unreachable { what: "dropdowns".to_string(), error: e.clone() }
+            }
+            match &*groups.read_unchecked() {
+                Some(Err(e)) => rsx! {
+                    Unreachable { what: "groups".to_string(), error: e.clone() }
+                },
+                Some(Ok(list)) => rsx! {
                     if list.is_empty() {
                         p { class: "max-w-prose text-sm text-base-content/80",
                             "No groups exist yet. That is different from an error: a fresh \
@@ -241,6 +272,139 @@ pub fn InvGeneral() -> Element {
                     }
                 },
                 None => rsx! { Loading {} },
+            }
+        }
+    }
+}
+
+/// The Dropdowns tile: how many of GLPI's dropdown types hold entries.
+///
+/// The figure is types, not entries - which lists anybody filled in. The
+/// entries per type are what the unfold shows. A refused type is reported
+/// beside the figure rather than folded into it: counting it as empty would
+/// state something nobody measured.
+#[component]
+fn DropdownsTile(list: Vec<Dropdown>, open: Signal<bool>) -> Element {
+    let populated = list.iter().filter(|d| d.total.unwrap_or(0) > 0).count();
+    let refused = list.iter().filter(|d| d.total.is_none()).count();
+    let types = list.len();
+
+    rsx! {
+        StatTile {
+            title: "Dropdowns".to_string(),
+            value: populated.to_string(),
+            desc: if refused == 0 {
+                format!("of {types} types hold entries")
+            } else {
+                format!("of {types} types hold entries \u{b7} {refused} not readable")
+            },
+            body: "How many of GLPI\u{2019}s dropdowns hold anything. A dropdown is \
+                   GLPI\u{2019}s term for a list of reusable values a field picks from \
+                   instead of taking free text: manufacturers, models, types, statuses, \
+                   locations. The figure counts types, not entries - which lists anyone \
+                   has filled in - and the unfolded list gives the entries per type. It is \
+                   counted as this app\u{2019}s account, so it is what that profile can see \
+                   in its entities rather than what the tables hold."
+                .to_string(),
+            sections: vec![
+                InfoSection::new(
+                    "Which types",
+                    &format!(
+                        "GLPI\u{2019}s own index of what its current API serves, read live: \
+                         {types} types right now, so an upgrade that adds one appears here \
+                         without a change to this app. That is not the list behind \
+                         GLPI\u{2019}s Setup > Dropdowns page, which its code builds from a \
+                         separate list - 128 types in 12.0.1 - so a type can exist in GLPI and \
+                         not be counted here."
+                    ),
+                ),
+                InfoSection::new(
+                    "Who fills them",
+                    "A count does not say who made the entries, and on this install the \
+                     creation dates show three sources. All 303 network port types share one \
+                     second on 2026-10-30: GLPI\u{2019}s installer seeds them. The 10 \
+                     manufacturers and the one computer model share one second the next \
+                     morning, which is a machine writing them, not a person. The locations \
+                     arrived one at a time over two days. So a large figure can be nothing \
+                     but defaults, and a small one the only part anyone curated.",
+                ),
+                InfoSection::new(
+                    "Not readable",
+                    "A type GLPI refuses to show this account is listed as not readable, \
+                     never as empty - an empty list and a refusal are opposite findings, and \
+                     reporting the second as the first would hide a rights gap behind a \
+                     plausible zero. On this install that is one type, Approval template, \
+                     which the app\u{2019}s read-only profile may not see.",
+                ),
+            ],
+            links: vec![InfoLink::new("Dropdowns", "front/dropdown.php")],
+            action: rsx! {
+                button {
+                    class: if open() { "link link-primary font-semibold" } else { "link link-primary" },
+                    onclick: move |_| {
+                        let mut slot = open;
+                        slot.set(!slot());
+                    },
+                    if open() { "hide the dropdowns" } else { "show the dropdowns" }
+                }
+                // The icon reference sits here because choosing an icon is a
+                // Setup > Dropdowns question: a custom dropdown or asset type is
+                // the only thing in GLPI that takes one.
+                span { class: "text-base-content/40", " \u{b7} " }
+                Link { class: "link link-primary", to: crate::app::Route::InvIcons {}, "icons" }
+            },
+        }
+    }
+}
+
+/// The unfolded list: every type, in two runs.
+///
+/// First the types that hold entries or were refused, then the empty ones
+/// under their own divider, each run in GLPI's order. Empty types are listed
+/// rather than summarised as a count - which lists nobody has filled in is
+/// worth being able to read - but after the others, so the ~20 that say
+/// something are not buried among ~48 zeros. Refused types sit in the first
+/// run: "not readable" is not "empty", and grouping it with the zeros would
+/// say otherwise.
+#[component]
+fn DropdownList(list: Vec<Dropdown>) -> Element {
+    let (empty, shown): (Vec<Dropdown>, Vec<Dropdown>) =
+        list.iter().cloned().partition(|d| d.total == Some(0));
+    let empty_count = empty.len();
+
+    rsx! {
+        div { class: "mb-5 max-w-prose",
+            table { class: "table table-sm",
+                thead {
+                    tr {
+                        th { "Dropdown" }
+                        th { class: "text-right", "Entries" }
+                    }
+                }
+                tbody {
+                    for d in shown.iter() {
+                        tr { key: "{d.label()}",
+                            td { "{d.label()}" }
+                            match d.total {
+                                Some(n) => rsx! { td { class: "text-right tabular-nums", "{n}" } },
+                                None => rsx! { td { class: "text-right text-base-content/60", "not readable" } },
+                            }
+                        }
+                    }
+                    if empty_count > 0 {
+                        tr {
+                            td { colspan: "2", class: "pt-4 text-xs font-semibold uppercase text-base-content/60",
+                                "Empty \u{b7} {empty_count} types"
+                            }
+                        }
+                        for d in empty.iter() {
+                            tr { key: "empty-{d.label()}", class: "text-base-content/60",
+                                td { "{d.label()}" }
+                                td { class: "text-right tabular-nums", "0" }
+                            }
+                        }
+                    }
+                }
             }
         }
     }

@@ -24,7 +24,8 @@ pub fn Panel(
     /// a reader could misread gets its own modal, not a tooltip.
     #[props(default = None)]
     info: Option<String>,
-    /// Longer explanation, rendered as tabs inside the info panel.
+    /// Longer explanation. Stacked in the info panel, tabbed only when
+    /// stacked would not fit the screen - see `InfoButton`.
     #[props(default = vec![])]
     info_sections: Vec<InfoSection>,
     /// Links into GLPI's own screens, as paths relative to its base URL.

@@ -127,6 +127,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/agents", get(agents))
         .route("/api/entities", get(entities))
         .route("/api/groups", get(groups))
+        .route("/api/dropdowns", get(dropdowns))
         .route("/api/computers", get(computers))
         .route("/api/session", get(session))
         .route("/api/authorizations", get(authorizations))
@@ -403,6 +404,57 @@ async fn groups(State(state): State<Arc<AppState>>) -> Result<impl IntoResponse,
     }
 
     Ok(Json(out))
+}
+
+/// Every dropdown type v2.3 serves, with how many entries this account sees.
+///
+/// GLPI's own index first, then one count per type, eight in flight - see
+/// glpi/dropdowns.rs for why the index and not a fixed list, and why eight.
+/// Answered in the index's order, which is GLPI's.
+///
+/// One failed count fails the whole answer with GLPI's message. A partial
+/// list would read as "these are all the types", and a missing type is
+/// indistinguishable from one that was never there. A 403 is not a failure:
+/// it arrives as `total: null` and the page says the type is not readable.
+async fn dropdowns(State(state): State<Arc<AppState>>) -> Result<impl IntoResponse, ApiError> {
+    use crate::glpi::dropdowns::{Dropdown, IndexEntry, FANOUT};
+    use anyhow::Context as _;
+
+    let raw = state.glpi.get("Dropdowns/").await?;
+    let mut index = Vec::new();
+    for item in collection(&raw) {
+        match serde_json::from_value::<IndexEntry>(item.clone()) {
+            Ok(e) => index.push(e),
+            Err(e) => tracing::warn!("skipping unparseable dropdown index row: {e}; raw={item}"),
+        }
+    }
+
+    let gate = Arc::new(tokio::sync::Semaphore::new(FANOUT));
+    let mut tasks = tokio::task::JoinSet::new();
+    for (i, entry) in index.into_iter().enumerate() {
+        let state = state.clone();
+        let gate = gate.clone();
+        tasks.spawn(async move {
+            let _permit = gate.acquire_owned().await?;
+            let total = state.glpi.count(&entry.href).await?;
+            anyhow::Ok((
+                i,
+                Dropdown {
+                    itemtype: entry.itemtype,
+                    name: entry.name,
+                    href: entry.href,
+                    total,
+                },
+            ))
+        });
+    }
+
+    let mut out = Vec::new();
+    while let Some(joined) = tasks.join_next().await {
+        out.push(joined.context("a dropdown count task panicked")??);
+    }
+    out.sort_by_key(|(i, _)| *i);
+    Ok(Json(out.into_iter().map(|(_, d)| d).collect::<Vec<_>>()))
 }
 
 /// Cache policy for the web bundle.

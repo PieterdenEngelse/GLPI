@@ -283,6 +283,38 @@ pub async fn fetch_groups() -> Result<Vec<Group>, ApiError> {
     get_json::<Vec<Group>>("/api/groups").await
 }
 
+/// One dropdown type and how many entries this account can see in it.
+///
+/// Duplicates backend `glpi::dropdowns::Dropdown`; change the two together.
+/// Every field is `Option` like the rest of this module, with one cost worth
+/// knowing: `total` is ALSO `None` when GLPI refused the type (403), so a
+/// backend that stopped sending it would read as every type refused. That
+/// fails loud - a tile claiming nothing is readable - rather than quietly
+/// reporting empty lists, which is the direction this module prefers.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Dropdown {
+    pub itemtype: Option<String>,
+    pub name: Option<String>,
+    pub href: Option<String>,
+    pub total: Option<i64>,
+}
+
+impl Dropdown {
+    /// GLPI's display name, falling back to the class name.
+    pub fn label(&self) -> String {
+        self.name
+            .clone()
+            .or_else(|| self.itemtype.clone())
+            .unwrap_or_else(|| "unnamed type".to_string())
+    }
+}
+
+/// Every dropdown type GLPI's v2.3 index names, in GLPI's order, each with
+/// how many entries this account can see.
+pub async fn fetch_dropdowns() -> Result<Vec<Dropdown>, ApiError> {
+    get_json::<Vec<Dropdown>>("/api/dropdowns").await
+}
+
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct Health {
     pub status: String,

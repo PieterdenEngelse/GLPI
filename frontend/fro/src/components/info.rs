@@ -148,9 +148,20 @@ fn lock_page_scroll(locked: bool) {
 /// the stylesheet, 2.4 KB of it. They say "dialog" instead, on purpose.
 ///
 /// `body` is the short answer and always shows. `sections` are the longer
-/// ones, rendered as tabs so the panel stays one screen high however much it
-/// has to say. `links` land in GLPI itself, because most of what these
-/// explain is ultimately changed there, not here.
+/// ones. `links` land in GLPI itself, because most of what these explain is
+/// ultimately changed there, not here.
+///
+/// SECTIONS ARE STACKED, NOT TABBED, unless one of two things holds (pde's
+/// rule, 2026-11-30). A tab hides text the reader could otherwise just read,
+/// so it has to buy something:
+///
+/// 1. The stacked panel does not fit the screen. Measured on open, never
+///    guessed: the panel renders stacked, and if its content is taller than
+///    the box it was given it switches to tabs. So a long panel on a short
+///    window gets tabs and the same panel on a tall window does not.
+/// 2. The sections are fundamentally different subjects - `distinct_subjects`,
+///    which the author sets. Facets of one thing stack; separate topics that
+///    happen to share a button tab.
 ///
 /// Owns its own open state, so adding one is a single element with no signal
 /// to thread through the caller.
@@ -169,9 +180,16 @@ pub fn InfoButton(
     /// found only by hovering it. A named link says what it will tell you.
     #[props(default = None)]
     label: Option<String>,
+    /// The sections are separate subjects rather than facets of one, so they
+    /// tab even when they would fit stacked. Rule 2 above.
+    #[props(default = false)]
+    distinct_subjects: bool,
 ) -> Element {
     let mut open = use_signal(|| false);
     let mut tab = use_signal(|| 0usize);
+    // Rule 1: did the stacked layout overflow when the panel opened? Reset on
+    // every opening, because the window may have changed size in between.
+    let mut overflowed = use_signal(|| false);
 
     // Whether THIS button is one of the panels holding the page still.
     // Deliberately a plain cell and not a signal: the effect below must not
@@ -222,6 +240,7 @@ pub fn InfoButton(
                     class: "link link-primary text-sm",
                     onclick: move |_| {
                         tab.set(0);
+                        overflowed.set(false);
                         open.set(true);
                     },
                     "{l}"
@@ -235,6 +254,7 @@ pub fn InfoButton(
                     aria_label: "What \"{title}\" means",
                     onclick: move |_| {
                         tab.set(0);
+                        overflowed.set(false);
                         open.set(true);
                     },
                     InfoIcon {}
@@ -314,6 +334,23 @@ pub fn InfoButton(
                     // `.stat-desc`, which is the same trap one level up.
                     class: "max-h-[90vh] w-full max-w-lg overflow-x-hidden overflow-y-auto whitespace-normal rounded-box border border-base-300 bg-base-100 p-5 shadow-2xl sm:max-w-2xl lg:max-w-3xl xl:max-w-5xl",
                     onclick: move |e: Event<MouseData>| e.stop_propagation(),
+                    // Rule 1, measured. Runs once per opening, against the
+                    // stacked layout: the content height is compared with the
+                    // box max-h-[90vh] allowed it. Only a panel with sections
+                    // can fix an overflow by tabbing, so nothing else checks.
+                    // A failed read leaves it stacked - scrolling is the
+                    // existing fallback, not a broken panel.
+                    onmounted: move |e: Event<MountedData>| async move {
+                        if overflowed() {
+                            return;
+                        }
+                        if let (Ok(content), Ok(rect)) = (e.get_scroll_size().await, e.get_client_rect().await) {
+                            // +1 absorbs sub-pixel rounding between the two reads.
+                            if content.height > rect.height() + 1.0 {
+                                overflowed.set(true);
+                            }
+                        }
+                    },
 
                     div { class: "mb-3 flex items-start justify-between gap-3",
                         h3 { class: "text-base font-semibold", "{title}" }
@@ -353,7 +390,14 @@ pub fn InfoButton(
                         }
                     }
 
-                    if !sections.is_empty() {
+                    if !sections.is_empty() && !(distinct_subjects || overflowed()) {
+                        // Stacked: every section visible, each under its own
+                        // heading, so nothing needs a click to be read.
+                        for s in sections.iter() {
+                            h4 { key: "{s.heading}", class: "mt-4 text-sm font-semibold", "{s.heading}" }
+                            p { class: "mt-1 text-sm leading-relaxed text-base-content/80", "{s.body}" }
+                        }
+                    } else if !sections.is_empty() {
                         // Scrollable rather than wrapping: a panel with several
                         // sections would otherwise push its last tabs past the
                         // edge of the modal, where they are unreachable.
