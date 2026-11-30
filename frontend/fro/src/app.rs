@@ -10,9 +10,10 @@
 //! before the router ever ran.
 use crate::components::{GlobalErrorBar, Header, Sidebar, SidebarOpen};
 use crate::pages::{
-    About, Agents, Computers, Db, Home, Inv, InvHardware, InvNetwork, InvRefused, InvSoftware,
-    Logs, Netw, NetwProxy, PageNotFound, Perf, PerfHistory, PerfNginx, PerfPhp, Reports, Rights,
-    Screens, Sec, Status, TemplateForm, TemplateMessage, TemplateRow, TemplateValues,
+    About, Agents, Computers, Db, Home, Inv, InvGeneral, InvHardware, InvNetwork, InvRefused,
+    InvSoftware, Logs, Netw, NetwProxy, PageNotFound, Perf, PerfHistory, PerfNginx, PerfPhp,
+    Reports, Rights, Screens, Sec, Status, TemplateForm, TemplateMessage, TemplateRow,
+    TemplateValues,
 };
 use dioxus::prelude::*;
 use dioxus_router::{use_route, Outlet, Routable, Router};
@@ -49,11 +50,14 @@ pub enum Route {
         TemplateForm {},
         #[route("/templates/message")]
         TemplateMessage {},
-        // The inventory section: a landing page and four views under it. Flat
-        // routes rather than nested - the sub-header is one component used by
-        // all five, so there is nothing a nested layout would factor out.
+        // The inventory section: a landing page and five views under it.
+        // Flat routes rather than nested - the navigation is the sidebar,
+        // built from nav.rs, so there is nothing a nested layout would
+        // factor out. General is first, matching GLPI's own asset tabs.
         #[route("/inv")]
         Inv {},
+        #[route("/inv/general")]
+        InvGeneral {},
         #[route("/inv/hardware")]
         InvHardware {},
         #[route("/inv/software")]
@@ -146,6 +150,7 @@ impl Route {
             Route::TemplateForm {} => "Template form",
             Route::TemplateMessage {} => "Template message",
             Route::Inv {} => "Inv",
+            Route::InvGeneral {} => "General",
             Route::InvHardware {} => "Hardware",
             Route::InvSoftware {} => "Software",
             Route::InvNetwork {} => "Network",

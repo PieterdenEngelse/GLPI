@@ -96,8 +96,8 @@ fn blurb(route: &Route) -> &'static str {
         Route::Screens { .. } => "GLPI's own screens: custom fields, definitions, rights, and how to change them.",
         Route::TemplateRow {} | Route::TemplateValues {} | Route::TemplateForm {}
         | Route::TemplateMessage {} => "The four different things GLPI calls a template.",
-        Route::Inv {} | Route::InvHardware {} | Route::InvSoftware {} | Route::InvNetwork {}
-        | Route::InvRefused {} => "What the agents found inside the machines - hardware, software, network, and the submissions GLPI refused.",
+        Route::Inv {} | Route::InvGeneral {} | Route::InvHardware {} | Route::InvSoftware {}
+        | Route::InvNetwork {} | Route::InvRefused {} => "What the agents found inside the machines - hardware, software, network, and the submissions GLPI refused.",
         Route::Rights { .. } => "Who may do what: profiles, the API's own rights, and the database grant.",
         Route::Db { .. } => "MariaDB under GLPI: settings, what can be changed, and what a change costs.",
         Route::Netw {} | Route::NetwProxy {} => "This machine's networking, and the proxy in front of GLPI.",

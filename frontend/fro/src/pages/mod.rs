@@ -20,7 +20,7 @@ pub use agents::Agents;
 pub use computers::Computers;
 pub use db::Db;
 pub use home::Home;
-pub use inv::{Inv, InvHardware, InvNetwork, InvRefused, InvSoftware};
+pub use inv::{Inv, InvGeneral, InvHardware, InvNetwork, InvRefused, InvSoftware};
 pub use logs::Logs;
 pub use netw::{Netw, NetwProxy};
 pub use not_found::PageNotFound;

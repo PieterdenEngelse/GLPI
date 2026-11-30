@@ -1,8 +1,13 @@
-//! The inventory section: a landing page and four views beneath it.
+//! The inventory section: a landing page and five views beneath it.
 //!
-//! One module rather than five files. The four pages are at the same stage
-//! and answer one question between them, so keeping them together makes the
-//! family obvious.
+//! One module rather than six files. The pages answer one question between
+//! them, so keeping them together makes the family obvious.
+//!
+//! General is first and is the odd one out: it reads GLPI's groups, which
+//! are how the estate is ARRANGED, where Hardware, Software, Network and
+//! Refused are all about what the agents found in it. It deliberately does
+//! not summarise those four - a tile repeating one of their figures is a
+//! second number to keep in step with the first.
 //!
 //! They share NO sub-header, despite what this said until 2026-11-25. The
 //! navigation is the sidebar, built from nav.rs `children()`; these pages
@@ -22,7 +27,7 @@
 //! processors - converted for display here and nowhere else, so what the
 //! backend serves still matches what GLPI stores.
 use crate::api::{self, HardwareRow, NetworkRow, SoftwareRow};
-use crate::components::{InfoLink, Panel, RefreshControl, StatTile};
+use crate::components::{InfoLink, InfoSection, Panel, RefreshControl, StatTile};
 use dioxus::prelude::*;
 
 /// How often the three fleet views refetch, matching the other pages.
@@ -102,7 +107,140 @@ pub fn Inv() -> Element {
             p { class: "max-w-prose text-sm text-base-content/80",
                 "Pick a view in the sidebar. Hardware is what is inside each machine, \
                  Software is what is installed across the fleet, Network is the ports and \
-                 addresses each machine reported, and Refused is what GLPI threw away."
+                 addresses each machine reported, and Refused is what GLPI threw away. \
+                 General is how the fleet is organised, rather than what is in it."
+            }
+        }
+    }
+}
+
+#[component]
+pub fn InvGeneral() -> Element {
+    let mut groups = use_resource(|| async move { api::fetch_groups().await });
+
+    use_future(move || async move {
+        loop {
+            gloo_timers::future::TimeoutFuture::new(REFRESH_MS).await;
+            groups.restart();
+        }
+    });
+
+    rsx! {
+        Panel {
+            title: "General".to_string(),
+            subtitle: "How the fleet is organised, rather than what is in it".to_string(),
+            info: "The one view in this section that is about how the estate is arranged \
+                  rather than what the agents found in it. Why it is not a summary of the \
+                  other four: Those already count what they hold, and a tile repeating one \
+                  of those figures would be a second number to keep in step with the first - \
+                  the kind of drift that has already been found on this section once. What \
+                  belongs here instead is anything none of the four answers. What it is not: \
+                  Not a per-machine General tab. GLPI has one of those on each asset, and \
+                  this section is fleet-wide throughout - every view here is one pass over \
+                  the estate rather than a machine picker."
+                .to_string(),
+            match &*groups.read_unchecked() {
+                Some(Err(e)) => rsx! {
+                    Unreachable { what: "groups".to_string(), error: e.clone() }
+                },
+                Some(Ok(list)) => rsx! {
+                    div { class: "stats stats-vertical sm:stats-horizontal mb-5 w-full border border-base-300 bg-base-100 shadow-sm",
+                        StatTile {
+                            title: "Groups".to_string(),
+                            value: list.len().to_string(),
+                            desc: "sets of people and equipment".to_string(),
+                            body: "A named set. GLPI uses one for two unrelated jobs - a \
+                                   set of people, and a set of equipment - and a single \
+                                   group can do both at once, which is why the idea reads \
+                                   as slippery at first."
+                                .to_string(),
+                            sections: vec![
+                                InfoSection::new(
+                                    "Two jobs",
+                                    "As a set of people it decides who gets notified and \
+                                     who appears in an assignment list. As a set of \
+                                     equipment it records which machines belong together. \
+                                     Nothing stops one group doing both, and GLPI gives no \
+                                     hint on the list which of the two a given group was \
+                                     made for - the free-text comment on it is usually the \
+                                     only place anyone wrote that down. Membership can also \
+                                     be fed from a directory rather than typed in, and in \
+                                     that case an edit made in GLPI is overwritten at the \
+                                     next synchronisation.",
+                                ),
+                                InfoSection::new(
+                                    "The tree",
+                                    "Groups nest. Each one can sit under a parent, so \
+                                     \u{201C}IT > Support > Field\u{201D} is a single \
+                                     group three levels down rather than three groups. The \
+                                     tree names things and does not pass anything down it: \
+                                     a machine attached to the child is not attached to the \
+                                     parent, and a person in the child is not in the parent \
+                                     unless the group was set to work that way. Two \
+                                     branches can each hold a \u{201C}Support\u{201D}, so \
+                                     the full path is what identifies one, not the name.",
+                                ),
+                                InfoSection::new(
+                                    "Used or managed",
+                                    "There are two separate ways a group can hold a \
+                                     machine, and GLPI keeps them apart deliberately. Used \
+                                     items is the group that works with it; Managed items \
+                                     is the group answerable for it. A laptop can be used \
+                                     by Sales and managed by IT, and neither answer \
+                                     substitutes for the other - which is why a machine \
+                                     with an owning group can still have nobody on the hook \
+                                     for it, and why looking at only one of the two reads \
+                                     as a gap that is not there.",
+                                ),
+                                InfoSection::new(
+                                    "Eight switches",
+                                    "Each group carries eight switches deciding what it may \
+                                     be used for at all: requester, observer, assignee, \
+                                     task, notifications, equipment, people, supervisor. \
+                                     All eight start on, so a new group can do everything \
+                                     until somebody narrows it. The consequence worth \
+                                     knowing: two groups that look identical in a list \
+                                     behave differently once one has a switch turned off, \
+                                     and the list does not show it. A group missing from a \
+                                     picker is usually this rather than a permissions \
+                                     problem.",
+                                ),
+                                InfoSection::new(
+                                    "Not permissions",
+                                    "A group grants no permissions, which is the usual \
+                                     surprise. What a person may see or change comes from \
+                                     their profile and the entity it was granted in; \
+                                     authorisation is recorded per person, never per group, \
+                                     so there is no way to widen someone's access by adding \
+                                     them to one. Putting a person in a group changes who \
+                                     is notified and who turns up in an assignment list, \
+                                     never what they are allowed to do.",
+                                ),
+                            ],
+                            links: vec![InfoLink::new("Groups", "front/group.php")],
+                        }
+                    }
+                    if list.is_empty() {
+                        p { class: "max-w-prose text-sm text-base-content/80",
+                            "No groups exist yet. That is different from an error: a fresh \
+                             GLPI has none, and nothing creates one on its own - the \
+                             inventory agents never do, because a group says who owns or \
+                             runs a machine and no agent can report that."
+                        }
+                    } else {
+                        ul { class: "max-w-prose text-sm text-base-content/80 list-disc pl-5",
+                            for g in list.iter() {
+                                li { key: "{g.id}",
+                                    "{g.label()}"
+                                    if let Some(c) = g.comment.as_ref().filter(|c| !c.is_empty()) {
+                                        span { class: "text-base-content/60", " - {c}" }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                None => rsx! { Loading {} },
             }
         }
     }
