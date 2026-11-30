@@ -251,6 +251,38 @@ pub async fn fetch_entities() -> Result<Vec<Entity>, ApiError> {
     get_json::<Vec<Entity>>("/api/entities").await
 }
 
+/// One group this account may read. Mirrors the backend's Group.
+///
+/// Every field is `Option` for the reason the whole api module is: a backend
+/// that drops a field degrades this to a blank rather than a failed parse.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Group {
+    pub id: i64,
+    pub name: Option<String>,
+    pub completename: Option<String>,
+    pub comment: Option<String>,
+}
+
+impl Group {
+    /// What to show for this group.
+    ///
+    /// The tree path first, for the reason `Entity::label` prefers it: groups
+    /// nest, so two branches can each hold a "Support" and the bare name
+    /// identifies neither.
+    pub fn label(&self) -> String {
+        self.completename
+            .clone()
+            .or_else(|| self.name.clone())
+            .unwrap_or_else(|| format!("group {}", self.id))
+    }
+}
+
+/// The groups this account can read, filtered to its profile and entities
+/// like every other collection here.
+pub async fn fetch_groups() -> Result<Vec<Group>, ApiError> {
+    get_json::<Vec<Group>>("/api/groups").await
+}
+
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct Health {
     pub status: String,

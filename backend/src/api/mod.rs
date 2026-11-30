@@ -21,8 +21,8 @@ use serde::Serialize;
 pub mod timing;
 
 use crate::glpi::{
-    agents::Agent, computers::Computer, entities::Entity, legacy::Legacy, posture, refused,
-    refused::Db, rights::RightsReport, session::SessionInfo, Client,
+    agents::Agent, computers::Computer, entities::Entity, groups::Group, legacy::Legacy, posture,
+    refused, refused::Db, rights::RightsReport, session::SessionInfo, Client,
 };
 
 pub struct AppState {
@@ -126,6 +126,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/health", get(health))
         .route("/api/agents", get(agents))
         .route("/api/entities", get(entities))
+        .route("/api/groups", get(groups))
         .route("/api/computers", get(computers))
         .route("/api/session", get(session))
         .route("/api/authorizations", get(authorizations))
@@ -373,6 +374,31 @@ async fn entities(State(state): State<Arc<AppState>>) -> Result<impl IntoRespons
         match serde_json::from_value::<Entity>(item.clone()) {
             Ok(e) => out.push(e),
             Err(e) => tracing::warn!("skipping unparseable entity row: {e}; raw={item}"),
+        }
+    }
+
+    Ok(Json(out))
+}
+
+/// The groups this account can read.
+///
+/// Same shape as `entities` above, and deliberately so: one v2.3 collection,
+/// each row parsed on its own, an unparseable row skipped rather than fatal.
+/// A group list is a side panel on one view, so one odd row must not cost the
+/// page.
+///
+/// An empty list is a real answer and not an error. A fresh GLPI has no
+/// groups at all, which is exactly what the tile is there to show - the
+/// frontend distinguishes "none" from "unreachable" because the backend
+/// returns 502 with GLPI's own message for the second.
+async fn groups(State(state): State<Arc<AppState>>) -> Result<impl IntoResponse, ApiError> {
+    let raw = state.glpi.get("Administration/Group").await?;
+
+    let mut out = Vec::new();
+    for item in collection(&raw) {
+        match serde_json::from_value::<Group>(item.clone()) {
+            Ok(g) => out.push(g),
+            Err(e) => tracing::warn!("skipping unparseable group row: {e}; raw={item}"),
         }
     }
 

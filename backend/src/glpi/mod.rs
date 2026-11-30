@@ -31,6 +31,7 @@ use serde::Deserialize;
 pub mod agents;
 pub mod computers;
 pub mod entities;
+pub mod groups;
 pub mod hazard;
 pub mod infocom;
 pub mod init_file;
