@@ -14,7 +14,7 @@
 //! each tile lives here, because it belongs to this page and nothing else
 //! renders it.
 use crate::app::Route;
-use crate::components::{nav, LogoutTile};
+use crate::components::{nav, LogoutTile, ServiceLinks};
 use dioxus::prelude::*;
 use dioxus_router::Link;
 
@@ -22,6 +22,9 @@ use dioxus_router::Link;
 pub fn Home() -> Element {
     rsx! {
         div { class: "flex flex-col gap-4",
+
+            // On top: this app's own service - status, restart, journal.
+            ServiceLinks {}
 
             section {
                 h1 { class: "text-base font-semibold", "GLPI inventory" }

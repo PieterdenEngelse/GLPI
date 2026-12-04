@@ -15,3 +15,4 @@ pub mod db_copy;
 pub mod db_restart;
 pub mod glpi;
 pub mod logs;
+pub mod service;

@@ -63,6 +63,7 @@ async fn main() -> Result<()> {
         stale_agent_days: cfg.stale_agent_days,
         db_restart: cfg.db_restart,
         test_db_copy: cfg.test_db_copy,
+        service_restart: cfg.service_restart,
         // A path, not an open file: it is read and rewritten per request,
         // because it is also whatever someone edited on the server since.
         init: cfg.init_file.as_deref().map(glpi::init_file::InitFile::new),

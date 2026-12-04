@@ -69,6 +69,11 @@ pub struct Config {
     /// mean to lose.
     pub test_db_copy: bool,
 
+    /// Whether the home page's restart link may restart glpi-inv.service.
+    /// Its own flag, per the rule that every write path gets one: it stops
+    /// this process. Status and journal only read, and need none.
+    pub service_restart: bool,
+
     /// The Nix file the nginx page writes, or None when none is configured.
     ///
     /// Must be a path the system config IMPORTS, and - because /etc/nixos is
@@ -262,6 +267,7 @@ impl Config {
                 .filter(|s| !s.trim().is_empty()),
             db_restart: enabled("GLPI_INV_DB_RESTART"),
             test_db_copy: enabled("GLPI_INV_TEST_DB_COPY"),
+            service_restart: enabled("GLPI_INV_SERVICE_RESTART"),
             nginx_tuning: std::env::var("GLPI_INV_NGINX_TUNING")
                 .ok()
                 .filter(|v| !v.trim().is_empty()),

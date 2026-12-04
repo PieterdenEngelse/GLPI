@@ -30,6 +30,7 @@ mod logs;
 mod reports;
 mod rights;
 mod rules;
+mod service;
 mod tuning;
 
 use agents::*;
@@ -40,6 +41,7 @@ use logs::*;
 use reports::*;
 use rights::*;
 use rules::*;
+use service::*;
 use tuning::*;
 
 use crate::glpi::{
@@ -133,6 +135,9 @@ pub struct AppState {
     /// config::Config::test_db_copy.
     pub test_db_copy: bool,
 
+    /// config::Config::service_restart.
+    pub service_restart: bool,
+
     /// The startup file, when one is configured. See
     /// glpi::init_file - it is what makes a change outlive a restart, and
     /// its absence is why the panel otherwise says a change does not.
@@ -161,6 +166,10 @@ impl AppState {
 pub fn router(state: Arc<AppState>) -> Router {
     let api = Router::new()
         .route("/api/health", get(health))
+        // This app's own unit: the home page's status, restart and journal.
+        .route("/api/service/status", get(service_status))
+        .route("/api/service/restart", post(service_restart))
+        .route("/api/service/journal", get(service_journal))
         .route("/api/agents", get(agents))
         .route("/api/entities", get(entities))
         .route("/api/groups", get(groups))
