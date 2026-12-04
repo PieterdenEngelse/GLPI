@@ -12,8 +12,8 @@ use crate::components::{GlobalErrorBar, Header, Sidebar, SidebarOpen};
 use crate::pages::{
     About, Agents, Computers, Db, Home, Inv, InvGeneral, InvHardware, InvIcons, InvNetwork,
     InvRefused, InvSoftware, Logs, Netw, NetwProxy, PageNotFound, Perf, PerfHistory, PerfNginx,
-    PerfPhp, Reports, Rights, Screens, Sec, Status, TemplateForm, TemplateMessage, TemplateRow,
-    TemplateValues,
+    PerfPhp, Php, Reports, Rights, Rules, Screens, Sec, Setup, Status, TemplateForm,
+    TemplateMessage, TemplateRow, TemplateValues,
 };
 use dioxus::prelude::*;
 use dioxus_router::{use_route, Outlet, Routable, Router};
@@ -28,6 +28,9 @@ pub enum Route {
         // land; Agents is still the first entry in the navigation.
         #[route("/")]
         Home {},
+        // Before Agents in the header: settings-shaped pages, as tiles.
+        #[route("/setup")]
+        Setup {},
         #[route("/agents")]
         Agents {},
         #[route("/computers")]
@@ -72,6 +75,9 @@ pub enum Route {
         InvIcons {},
         #[route("/rights?:tab")]
         Rights { tab: String },
+        // After Rights, matching the header. Was DB's rules tab.
+        #[route("/rules")]
+        Rules {},
         // Two arguments: the page strip and the one strip inside it. The
         // sub-strips on Maria and api-read are in different tabs, so they
         // never both apply and can share `sub`. The third level - Rsql's own
@@ -79,6 +85,9 @@ pub enum Route {
         // sub-tab rather than a place you would link someone to.
         #[route("/db?:tab&:sub")]
         Db { tab: String, sub: String },
+        // Between DB and Netw, matching the header.
+        #[route("/php")]
+        Php {},
         #[route("/netw")]
         Netw {},
         // A sibling route rather than a tab, the same shape the /perf and
@@ -145,6 +154,7 @@ impl Route {
     pub fn title(&self) -> &'static str {
         match self {
             Route::Home {} => "Home",
+            Route::Setup {} => "Setup",
             Route::Agents {} => "Agents",
             Route::Computers {} => "Computers",
             Route::Status {} => "Status",
@@ -161,7 +171,9 @@ impl Route {
             Route::InvRefused {} => "Refused",
             Route::InvIcons {} => "Icons",
             Route::Rights { .. } => "Rights",
+            Route::Rules {} => "Rules",
             Route::Db { .. } => "DB",
+            Route::Php {} => "PHP",
             Route::Netw {} => "Netw",
             Route::NetwProxy {} => "proxy",
             Route::Sec {} => "Security",

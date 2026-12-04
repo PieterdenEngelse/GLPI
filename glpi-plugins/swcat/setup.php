@@ -79,6 +79,12 @@ function plugin_init_swcat()
     foreach (plugin_swcat_saved_reports() as $id => $label) {
         $PLUGIN_HOOKS['reports']['swcat']["report/builder.php?id={$id}"] = $label;
     }
+
+    // And one per saved SQL report - same mechanism, a different renderer.
+    // See inc/sql_report.php for how a saved query is kept read-only.
+    foreach (plugin_swcat_saved_sql_reports() as $id => $label) {
+        $PLUGIN_HOOKS['reports']['swcat']["report/sql.php?id={$id}"] = $label;
+    }
 }
 
 /**
@@ -130,6 +136,10 @@ function plugin_swcat_install()
         );
     }
 
+    // SQL reports: saved SELECTs, one renderer (report/sql.php).
+    require_once __DIR__ . '/inc/sql_report.php';
+    swcat_sql_ensure_table($DB);
+
     return true;
 }
 
@@ -144,6 +154,10 @@ function plugin_swcat_uninstall()
 
     if ($DB->tableExists('glpi_plugin_swcat_reports')) {
         $DB->doQuery("DROP TABLE `glpi_plugin_swcat_reports`");
+    }
+    // Discards every saved SQL report too.
+    if ($DB->tableExists('glpi_plugin_swcat_sqlreports')) {
+        $DB->doQuery("DROP TABLE `glpi_plugin_swcat_sqlreports`");
     }
 
     return true;
@@ -172,6 +186,46 @@ function plugin_swcat_saved_reports(): array
         'FROM'   => 'glpi_plugin_swcat_reports',
         'WHERE'  => ['is_active' => 1],
         'ORDER'  => 'name',
+    ]) as $row) {
+        $out[(int) $row['id']] = $row['name'];
+    }
+
+    return $out;
+}
+
+/**
+ * Saved SQL reports, as id => label.
+ *
+ * Also creates the table on an install that predates SQL reports: init runs
+ * only for an active plugin, so this is the first request after the plugin
+ * update. Same single small indexed read as plugin_swcat_saved_reports().
+ *
+ * @return array<int,string>
+ */
+function plugin_swcat_saved_sql_reports(): array
+{
+    /** @var DBmysql $DB */
+    global $DB;
+
+    if (!isset($DB) || !$DB->connected) {
+        return [];
+    }
+
+    require_once __DIR__ . '/inc/sql_report.php';
+    try {
+        swcat_sql_ensure_table($DB);
+    } catch (\Throwable $e) {
+        // Never take GLPI's pages down for a menu entry.
+        return [];
+    }
+
+    $out = [];
+    foreach ($DB->request([
+        'SELECT' => ['id', 'name'],
+        'FROM'   => SWCAT_SQL_TABLE,
+        'WHERE'  => ['is_active' => 1],
+        'ORDER'  => 'name',
+        'LIMIT'  => SWCAT_SQL_MAX_REPORTS,
     ]) as $row) {
         $out[(int) $row['id']] = $row['name'];
     }

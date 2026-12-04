@@ -48,6 +48,11 @@ pub fn InfoIcon() -> Element {
 pub struct InfoSection {
     pub heading: String,
     pub body: String,
+    /// Two-column rows drawn after the body, for a list of names and what
+    /// each means - a column legend - which as prose is a wall of colons.
+    pub table: Vec<(String, String)>,
+    /// Text after the table, when there is one.
+    pub after: String,
 }
 
 impl InfoSection {
@@ -55,6 +60,51 @@ impl InfoSection {
         Self {
             heading: heading.into(),
             body: body.into(),
+            table: vec![],
+            after: String::new(),
+        }
+    }
+
+    pub fn with_table(mut self, rows: &[(&str, &str)], after: &str) -> Self {
+        self.table = rows
+            .iter()
+            .map(|(a, b)| ((*a).into(), (*b).into()))
+            .collect();
+        self.after = after.into();
+        self
+    }
+}
+
+/// A section's body: paragraphs split on a blank line, then its table and the
+/// text after it. Shared by the stacked and the tabbed layout so the two
+/// cannot drift.
+#[component]
+fn SectionBody(section: InfoSection) -> Element {
+    let paras = |t: &str| -> Vec<String> {
+        t.split("\n\n")
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+            .map(String::from)
+            .collect()
+    };
+    rsx! {
+        for (i , para) in paras(&section.body).into_iter().enumerate() {
+            p { key: "b{i}", class: "mt-1 text-sm leading-relaxed text-base-content/80", "{para}" }
+        }
+        if !section.table.is_empty() {
+            table { class: "table table-sm mt-2 text-sm",
+                tbody {
+                    for (name , meaning) in section.table.iter() {
+                        tr { key: "{name}",
+                            td { class: "align-top whitespace-nowrap font-medium", "{name}" }
+                            td { class: "align-top text-base-content/80", "{meaning}" }
+                        }
+                    }
+                }
+            }
+        }
+        for (i , para) in paras(&section.after).into_iter().enumerate() {
+            p { key: "a{i}", class: "mt-2 text-sm leading-relaxed text-base-content/80", "{para}" }
         }
     }
 }
@@ -390,12 +440,12 @@ pub fn InfoButton(
                         }
                     }
 
-                    if !sections.is_empty() && !(distinct_subjects || overflowed()) {
+                    if !sections.is_empty() && !distinct_subjects && !overflowed() {
                         // Stacked: every section visible, each under its own
                         // heading, so nothing needs a click to be read.
                         for s in sections.iter() {
                             h4 { key: "{s.heading}", class: "mt-4 text-sm font-semibold", "{s.heading}" }
-                            p { class: "mt-1 text-sm leading-relaxed text-base-content/80", "{s.body}" }
+                            SectionBody { section: s.clone() }
                         }
                     } else if !sections.is_empty() {
                         // Scrollable rather than wrapping: a panel with several
@@ -415,7 +465,7 @@ pub fn InfoButton(
                             }
                         }
                         if let Some(s) = sections.get(tab()) {
-                            p { class: "mt-3 text-sm leading-relaxed text-base-content/80", "{s.body}" }
+                            div { class: "mt-2", SectionBody { section: s.clone() } }
                         }
                     }
 

@@ -1502,6 +1502,7 @@ dependencies = [
  "chrono",
  "http-body-util",
  "mysql_async",
+ "regex",
  "reqwest",
  "serde",
  "serde_json",

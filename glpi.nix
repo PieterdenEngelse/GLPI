@@ -480,6 +480,17 @@ in
         "pm.start_servers" = 2;
         "pm.min_spare_servers" = 2;
         "pm.max_spare_servers" = 4;
+        # Ends any request after an hour and frees its worker. Without it a
+        # stuck request held a worker for ever: php.ini's max_execution_time
+        # does not count time waiting on the database (Linux), and nginx's
+        # fastcgi_read_timeout only hangs up on the browser. With 32 workers,
+        # 32 stuck requests - long SQL reports opened together, say - stop
+        # GLPI for everyone. Matches fastcgi_read_timeout 3600s in
+        # /etc/nixos/nginx-tuning.nix, and so caps a SQL report (which has no
+        # query limit of its own) at an hour. The MariaDB query itself may run
+        # on after the worker is killed, until the server next writes to the
+        # closed connection; KILL it in MariaDB if it matters.
+        "request_terminate_timeout" = "3600s";
         # Without this, a PHP fatal goes only to GLPI's own log and the journal
         # shows a bare 502.
         "catch_workers_output" = true;

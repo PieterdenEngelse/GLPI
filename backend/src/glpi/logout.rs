@@ -228,11 +228,13 @@ pub fn remember_time(config: &serde_json::Value) -> Option<i64> {
 /// MERGES with the one glpi.nix makes rather than colliding with it. That is
 /// what lets this be a separate file at all - a `types.str` option would be
 /// a duplicate-definition error at rebuild.
-pub fn render(set: &[(String, String)]) -> String {
+pub fn render(set: &[(String, String)], fpm: &[(String, String)]) -> String {
     let mut out = String::from(
         "# Written by glpi-inv. Do not hand-edit: this file is rewritten whole.\n\
          #\n\
-         # Session expiry for the GLPI pool, changed from the dashboard.\n\
+         # php.ini settings for the GLPI pool, changed from the dashboard:\n\
+         # session expiry from the Logout tile, anything else from the PHP\n\
+         # page.\n\
          # Importing this file is what makes these real, and\n\
          # `nixos-rebuild switch` is what applies them - the app cannot,\n\
          # because php.ini is a read-only store path and PHP has no runtime\n\
@@ -243,26 +245,43 @@ pub fn render(set: &[(String, String)]) -> String {
          # that glpi.nix's `php.buildEnv { extraConfig }` ALSO sets is loaded\n\
          # after this one and wins, so only keys absent from there appear\n\
          # here.\n\
-         { ... }:\n\
+         #\n\
+         # Pool settings (pm.max_children and the like) come from the PHP\n\
+         # page's Pools tile. glpi.nix sets those as plain attributes, so\n\
+         # each one here is lib.mkForce: without it two definitions of one\n\
+         # key are a rebuild error.\n\
+         { lib, ... }:\n\
          {\n",
     );
 
+    // Every line in `set` was validated by whichever writer put it there:
+    // `TuningFile::set` for the Logout tile's keys, `TuningFile::set_ini`
+    // for the rest. A Package- or GLPI-owned logout key never gets in.
     let lines: Vec<String> = set
         .iter()
-        .filter(|(name, _)| matches!(setting(name).map(|s| s.owner), Some(Owner::Pool)))
+        .filter(|(name, _)| setting(name).is_none_or(|s| matches!(s.owner, Owner::Pool)))
         .map(|(name, value)| format!("    {name} = {value}"))
         .collect();
 
-    if lines.is_empty() {
+    if lines.is_empty() && fpm.is_empty() {
         // An empty attribute set rather than an empty phpOptions string: a
         // `''\n''` with nothing in it is a line of noise in the pool's ini
         // and reads like something failed to render.
         out.push_str("  # Nothing is set from the dashboard.\n");
-    } else {
+    }
+    if !lines.is_empty() {
         let _ = write!(
             out,
             "  services.phpfpm.pools.{POOL}.phpOptions = ''\n{}\n  '';\n",
             lines.join("\n")
+        );
+    }
+    // Validated by `glpi::fpm::check` before they get here: plain
+    // identifiers for keys, and values with no quote or backslash.
+    for (k, v) in fpm {
+        let _ = writeln!(
+            out,
+            "  services.phpfpm.pools.{POOL}.settings.\"{k}\" = lib.mkForce \"{v}\";"
         );
     }
 
@@ -302,8 +321,19 @@ impl TuningFile {
             return Vec::new();
         };
         let mut out = Vec::new();
+        // Only lines INSIDE the phpOptions string: the
+        // `services.phpfpm.pools.glpi.phpOptions = ''` line itself contains
+        // an '=' and must not be read as a setting.
+        let mut inside = false;
         for line in text.lines() {
             let line = line.trim();
+            if !inside {
+                inside = line.ends_with("phpOptions = ''");
+                continue;
+            }
+            if line == "'';" {
+                break;
+            }
             // php.ini comments are ';' and Nix's are '#'; this file has both.
             if line.starts_with('#') || line.starts_with(';') {
                 continue;
@@ -312,17 +342,81 @@ impl TuningFile {
                 continue;
             };
             let (name, value) = (name.trim(), value.trim());
-            // Only the keys this page owns, and only as a bare php.ini line:
-            // the `services.phpfpm.pools.glpi.phpOptions = ''` line also
-            // contains an '=' and must not be read as a setting.
-            if matches!(setting(name).map(|s| s.owner), Some(Owner::Pool))
-                && value.bytes().all(|b| b.is_ascii_digit())
-                && !value.is_empty()
-            {
-                out.push((name.to_string(), value.to_string()));
+            if name.is_empty() || value.is_empty() {
+                continue;
+            }
+            match setting(name) {
+                // The Logout tile's own keys keep their stricter reading.
+                Some(s) => {
+                    if matches!(s.owner, Owner::Pool) && value.bytes().all(|b| b.is_ascii_digit()) {
+                        out.push((name.to_string(), value.to_string()));
+                    }
+                }
+                None => out.push((name.to_string(), value.to_string())),
             }
         }
         out
+    }
+
+    /// The pool settings this file overrides, read back from its own lines.
+    pub fn fpm_current(&self) -> Vec<(String, String)> {
+        let Ok(text) = std::fs::read_to_string(&self.path) else {
+            return Vec::new();
+        };
+        let prefix = format!("services.phpfpm.pools.{POOL}.settings.\"");
+        text.lines()
+            .filter_map(|l| {
+                let rest = l.trim().strip_prefix(prefix.as_str())?;
+                let (key, rest) = rest.split_once('"')?;
+                let value = rest
+                    .trim()
+                    .strip_prefix("= lib.mkForce \"")?
+                    .strip_suffix("\";")?;
+                Some((key.to_string(), value.to_string()))
+            })
+            .collect()
+    }
+
+    /// Sets or clears one pool setting. The caller has checked the key, the
+    /// value and the combination (`glpi::fpm::check`), under its own flag.
+    pub fn set_fpm(
+        &self,
+        name: &str,
+        value: Option<&str>,
+    ) -> Result<Vec<(String, String)>, String> {
+        let mut fpm = self.fpm_current();
+        fpm.retain(|(n, _)| n != name);
+        if let Some(v) = value {
+            fpm.push((name.to_string(), v.to_string()));
+        }
+        fpm.sort();
+        self.write_all(self.current(), fpm.clone())?;
+        Ok(fpm)
+    }
+
+    /// Sets or clears one php.ini setting that is not the Logout tile's.
+    ///
+    /// The caller decides it is writable - `glpi::php_ini` reads ownership
+    /// live, which this file cannot - and gates it on its own flag. This
+    /// refuses the Logout tile's keys, so the two flags cannot reach each
+    /// other's settings, and checks the value against both file grammars.
+    pub fn set_ini(
+        &self,
+        name: &str,
+        value: Option<&str>,
+    ) -> Result<Vec<(String, String)>, String> {
+        if setting(name).is_some() {
+            return Err(format!(
+                "{name} is one of the Logout tile's settings. Change it there, under its own \
+                 permission."
+            ));
+        }
+        let mut set = self.current();
+        set.retain(|(n, _)| n != name);
+        if let Some(v) = value {
+            set.push((name.to_string(), super::php_ini::check_value(v)?));
+        }
+        self.write(set)
     }
 
     /// Sets one value, or clears it when None, and rewrites the file.
@@ -350,17 +444,36 @@ impl TuningFile {
         if let Some(v) = value {
             set.push((name.to_string(), check(s, v)?));
         }
-        // Written in the order SETTINGS declares, so the file does not
-        // reshuffle itself on every change and a diff shows the change rather
-        // than the churn.
-        set.sort_by_key(|(n, _)| {
-            SETTINGS
-                .iter()
-                .position(|s| s.name == *n)
-                .unwrap_or(usize::MAX)
+        self.write(set)
+    }
+
+    /// Sorts and rewrites the whole file.
+    fn write(&self, set: Vec<(String, String)>) -> Result<Vec<(String, String)>, String> {
+        let fpm = self.fpm_current();
+        self.write_all(set, fpm)
+    }
+
+    /// Rewrites the whole file: php.ini lines and pool overrides together,
+    /// so no writer drops another's part.
+    fn write_all(
+        &self,
+        mut set: Vec<(String, String)>,
+        fpm: Vec<(String, String)>,
+    ) -> Result<Vec<(String, String)>, String> {
+        // The Logout tile's keys in the order SETTINGS declares, then the rest
+        // alphabetically, so the file does not reshuffle itself on every
+        // change and a diff shows the change rather than the churn.
+        set.sort_by(|(a, _), (b, _)| {
+            let pos = |n: &str| {
+                SETTINGS
+                    .iter()
+                    .position(|s| s.name == n)
+                    .unwrap_or(usize::MAX)
+            };
+            pos(a).cmp(&pos(b)).then_with(|| a.cmp(b))
         });
 
-        let text = render(&set);
+        let text = render(&set, &fpm);
 
         // Atomic where it can be, in place where it cannot - the same two
         // cases as the nginx tuning file, and for the same reason: the file
@@ -385,6 +498,54 @@ impl TuningFile {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The file is shared by two writers under two flags. Each must read
+    /// back what the other wrote, and the Logout tile's writer must not
+    /// accept the other's keys or the other way round.
+    #[test]
+    fn both_writers_share_the_file_without_losing_lines() {
+        let dir = std::env::temp_dir().join(format!("glpi-inv-tuning-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("php-tuning.nix");
+        let f = TuningFile::new(path.to_str().unwrap());
+
+        f.set("session.gc_maxlifetime", Some("28800")).unwrap();
+        f.set_ini("memory_limit", Some("512M")).unwrap();
+        f.set_ini("session.save_path", Some("\"N;/tmp\"")).unwrap();
+        let got = f.current();
+        assert!(got.contains(&("session.gc_maxlifetime".into(), "28800".into())));
+        assert!(got.contains(&("memory_limit".into(), "512M".into())));
+        assert!(got.contains(&("session.save_path".into(), "\"N;/tmp\"".into())));
+
+        // The Logout writer keeps the PHP page's lines, and clearing works.
+        f.set("session.gc_maxlifetime", None).unwrap();
+        assert!(f
+            .current()
+            .contains(&("memory_limit".into(), "512M".into())));
+        f.set_ini("memory_limit", None).unwrap();
+        assert!(!f.current().iter().any(|(n, _)| n == "memory_limit"));
+
+        // Pool overrides live in the same file and survive the other writers.
+        f.set_fpm("pm.max_children", Some("40")).unwrap();
+        f.set_ini("display_errors", Some("Off")).unwrap();
+        f.set("session.gc_maxlifetime", Some("600")).unwrap();
+        assert_eq!(
+            f.fpm_current(),
+            vec![("pm.max_children".to_string(), "40".to_string())]
+        );
+        assert!(f
+            .current()
+            .contains(&("display_errors".into(), "Off".into())));
+        f.set_fpm("pm.max_children", None).unwrap();
+        assert!(f.fpm_current().is_empty());
+        assert!(f
+            .current()
+            .contains(&("session.gc_maxlifetime".into(), "600".into())));
+
+        assert!(f.set_ini("session.gc_maxlifetime", Some("60")).is_err());
+        assert!(f.set("memory_limit", Some("1")).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn the_floor_on_gc_maxlifetime_is_not_zero() {

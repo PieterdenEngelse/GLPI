@@ -244,6 +244,11 @@ deploy: build-release build-frontend-release
     cp scripts/db-restart.sh ~/.local/lib/glpi-inv/.db-restart.sh.new
     chmod 0755 ~/.local/lib/glpi-inv/.db-restart.sh.new
     mv -f ~/.local/lib/glpi-inv/.db-restart.sh.new ~/.local/lib/glpi-inv/db-restart.sh
+    # Same reason, for the "copy db to testdb" button: without it the button
+    # answers 500 on the installed service.
+    cp scripts/db-copy-test.sh ~/.local/lib/glpi-inv/.db-copy-test.sh.new
+    chmod 0755 ~/.local/lib/glpi-inv/.db-copy-test.sh.new
+    mv -f ~/.local/lib/glpi-inv/.db-copy-test.sh.new ~/.local/lib/glpi-inv/db-copy-test.sh
     # Staged beside the live directory but NOT swapped in yet - the swap is
     # after the restart, below.
     rm -rf ~/.local/lib/glpi-inv/web.new

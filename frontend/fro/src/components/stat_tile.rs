@@ -24,7 +24,7 @@ pub fn StatTile(
     ///
     /// Distinct from `links`, which live inside the info modal and leave the
     /// app for GLPI's own screens. This is for showing what the figure counts
-    /// without going anywhere - the rules tab unfolds its rule list with it.
+    /// without going anywhere - the Rules page unfolds its rule list with it.
     /// Under the description rather than beside the title, so the figure
     /// stays the thing the eye lands on.
     #[props(default = None)]

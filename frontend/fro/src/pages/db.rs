@@ -16,7 +16,7 @@
 use crate::api::{self, RightsReport};
 use crate::app::Route;
 use crate::components::nav;
-use crate::components::{FetchError, InfoButton, InfoLink, Panel, StatTile};
+use crate::components::{FetchError, InfoButton, InfoLink, InfoSection, Panel, StatTile};
 use dioxus::prelude::*;
 use dioxus_router::Link;
 
@@ -35,7 +35,9 @@ pub fn Db(tab: String, sub: String) -> Element {
 
     // Names, not indices, so a reordered strip cannot change what an existing
     // link points at. Unknown or absent is Overview, never an error.
-    const TABS: [&str; 6] = ["overview", "db-read", "api-read", "maria", "vars", "rules"];
+    // "rules" is gone: it is the Rules page now (/rules). An old
+    // ?tab=rules link lands on Overview, like any unknown tab.
+    const TABS: [&str; 5] = ["overview", "db-read", "api-read", "maria", "vars"];
     let at = TABS.iter().position(|t| *t == tab).unwrap_or(0);
 
     rsx! {
@@ -92,9 +94,7 @@ pub fn Db(tab: String, sub: String) -> Element {
             }
         }
 
-        if at == 5 {
-            Rules {}
-        } else if at == 4 {
+        if at == 4 {
             Vars { sub: sub.clone() }
         } else if at == 3 {
             Maria { sub: sub.clone() }
@@ -108,7 +108,10 @@ pub fn Db(tab: String, sub: String) -> Element {
         } else {
             match counts {
                 Some(c) => rsx! { Counts { counts: c } },
+                // The schema map does not depend on the rights report, so it
+                // keeps its tile when the counts beside it are unavailable.
                 None => rsx! {
+                    div { class: "stats mb-3 border border-base-300 bg-base-100 shadow-sm", SchemaTile {} }
                     div { class: "mb-5 text-sm text-base-content/60",
                         "The figures on this page are read live and are not available right now; "
                         "the rest of the page is reference and is unaffected."
@@ -298,343 +301,6 @@ fn Maria(sub: String) -> Element {
     }
 }
 
-/// What GLPI does on its own - the rules tab.
-///
-/// On this page rather than a page of its own because it is the same question
-/// the rest of the page asks: which of GLPI's behaviours are data you can read
-/// and which are program. A rule is the awkward middle - it is a row, so it
-/// looks readable, but what it DOES is a criteria tree and an action list
-/// interpreted by PHP, and nothing about its effect follows from counting it.
-#[component]
-fn Rules() -> Element {
-    let report = use_resource(|| async move { api::fetch_rules().await });
-
-    rsx! {
-        match &*report.read_unchecked() {
-            None => rsx! {
-                div { class: "flex items-center gap-2 text-sm text-base-content/60",
-                    span { class: "loading loading-spinner loading-sm" }
-                    "Asking GLPI for its rule collections\u{2026}"
-                }
-            },
-            Some(Err(e)) => rsx! { FetchError { error: e.clone() } },
-            Some(Ok(r)) if !r.available => rsx! {
-                div { class: "alert alert-info text-sm",
-                    "GLPI served no rule collections. That is not an install without rules - \
-                     it is this profile being unable to read them, or a GLPI without the \
-                     Rule controller, and the difference matters enough not to render it as \
-                     a zero."
-                }
-            },
-            Some(Ok(r)) => rsx! { RuleTiles { report: r.clone() } },
-        }
-    }
-}
-
-/// One tile's rules, as a table under the stats row rather than inside the
-/// tile.
-///
-/// The tiles are a stats strip and a list of 71 inside one would break it, so
-/// the list unfolds below both tiles and names which one it belongs to. What
-/// it shows is deliberately thin: GLPI's own name, its rank, whether it is
-/// switched on, and how much criteria and action there is to interpret. It
-/// does not show the criteria themselves - those are a tree PHP evaluates,
-/// and rendering them as rows would read as this app knowing what they do.
-#[component]
-fn RuleList(
-    title: String,
-    subtitle: String,
-    note: String,
-    /// The business list merges three collections and has to say which;
-    /// the import list is one collection and the column would be noise.
-    show_collection: bool,
-    /// Only the import collection can refuse, so the column exists only
-    /// where it means something rather than being blank everywhere else.
-    show_denies: bool,
-    rules: Vec<(String, api::RuleSummary)>,
-) -> Element {
-    rsx! {
-        Panel {
-            title,
-            subtitle,
-            info: note,
-            if rules.is_empty() {
-                div { class: "text-sm text-base-content/60",
-                    "GLPI served the count but not the rules. That is a backend older than \
-                     this page, not a collection that emptied."
-                }
-            } else {
-                div { class: "overflow-x-auto",
-                    table { class: "table table-xs",
-                        thead {
-                            tr {
-                                th { "rank" }
-                                if show_collection {
-                                    th { "collection" }
-                                }
-                                th { "name" }
-                                th { "active" }
-                                if show_denies {
-                                    th { "refuses" }
-                                }
-                                th { "criteria" }
-                                th { "actions" }
-                            }
-                        }
-                        tbody {
-                            for (collection , r) in rules.iter() {
-                                tr {
-                                    key: "{collection}-{r.ranking}-{r.name}",
-                                    // A switched-off rule fires on nothing, so
-                                    // it is dimmed rather than listed as an
-                                    // equal of the ones that run.
-                                    class: if r.is_active { "" } else { "opacity-50" },
-                                    td { class: "text-base-content/50", "{r.ranking}" }
-                                    if show_collection {
-                                        td { class: "whitespace-nowrap text-xs", "{collection}" }
-                                    }
-                                    td { "{r.name}" }
-                                    td { {if r.is_active { "\u{2713}" } else { "" }} }
-                                    if show_denies {
-                                        td {
-                                            class: if r.denies { "text-warning" } else { "" },
-                                            {if r.denies { "refuses" } else { "" }}
-                                        }
-                                    }
-                                    td { class: "text-base-content/60", "{r.criteria}" }
-                                    td { class: "text-base-content/60", "{r.actions}" }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// The two tiles, and what neither is a measure of.
-///
-/// Side by side because they are the same mechanism pointed at two different
-/// moments: one runs when a person touches a ticket, the other when an agent
-/// submits an inventory. The second is the one this app exists around, which
-/// is why it is not buried in the collection list below.
-#[component]
-fn RuleTiles(report: api::RulesReport) -> Element {
-    // The three GLPI calls business rules, summed: they are one feature, and
-    // two of them being empty belongs in the same sentence as the third
-    // having two.
-    let business: Vec<&api::RuleCollection> = ["Ticket", "Change", "Problem"]
-        .iter()
-        .filter_map(|t| report.collection(t))
-        .collect();
-    let b_total: usize = business.iter().map(|c| c.total).sum();
-    let b_active: usize = business.iter().map(|c| c.active).sum();
-    let b_breakdown = business
-        .iter()
-        .map(|c| format!("{} {}", c.total, c.rule_type.to_lowercase()))
-        .collect::<Vec<_>>()
-        .join(" \u{b7} ");
-
-    // Only the business collections can carry it, so it is summed over the
-    // same three the first tile counts rather than over everything.
-    let b_stops: usize = business.iter().map(|c| c.stops).sum();
-
-    let import = report.collection("ImportAsset");
-
-    // Which tile's rules are unfolded, or neither. One at a time: the two
-    // lists are 2 rows and 71, and side by side the short one would be read
-    // as a continuation of the long one. Not mut - each link takes its own
-    // copy to write through.
-    let open = use_signal(|| None::<&'static str>);
-
-    rsx! {
-        div { class: "stats stats-vertical sm:stats-horizontal mb-5 w-full border border-base-300 bg-base-100 shadow-sm",
-            StatTile {
-                title: "Business rules".to_string(),
-                value: b_total.to_string(),
-                desc: if b_total == 0 {
-                    "none defined".to_string()
-                } else {
-                    format!("{b_active} active \u{b7} {b_breakdown}")
-                },
-                body: "GLPI's own term, and it means three collections and no others: \
-                       business rules for tickets, for changes and for problems. They run \
-                       when one of those is created or updated, and they can set fields on \
-                       it without anyone asking - assign a group or a technician, set a \
-                       category or a priority, take the location from the affected item. \
-                       The two this install ships are both of that last kind. Read live from \
-                       GLPI's Rule controller, one request per collection, so the figure is \
-                       scoped to this profile and these entities rather than counted off \
-                       the glpi_rules table, which would report rules the caller cannot \
-                       see. Two things the number does not tell you. It is not a count of \
-                       everything GLPI calls a rule - measured on 2026-11-20, this install \
-                       holds 91 rules across nine collections, and the import rules in the \
-                       tile beside this one are not business rules and are not counted \
-                       here. And a rule that exists may do nothing at all, because each \
-                       carries its own is_active - which is why this tile reports the \
-                       active count beside the total rather than the total alone. What a \
-                       rule WILL do is not readable from any count - its criteria tree and \
-                       action list are interpreted by PHP, which is the same line this \
-                       whole page draws between GLPI's data and GLPI's program."
-                    .to_string(),
-                links: vec![InfoLink::new("Rules", "front/rule.php")],
-                action: rsx! {
-                    button {
-                        class: if open() == Some("business") { "link link-primary font-semibold" } else { "link link-primary" },
-                        onclick: move |_| {
-                            let mut slot = open;
-                            if slot() == Some("business") { slot.set(None) } else { slot.set(Some("business")) }
-                        },
-                        if open() == Some("business") { "hide the rules" } else { "show the rules" }
-                    }
-                },
-            }
-
-            if let Some(c) = import {
-                StatTile {
-                    title: "Import rules".to_string(),
-                    value: c.total.to_string(),
-                    desc: format!("{} active \u{b7} {} can refuse", c.active, c.denies),
-                    body: "The rules that decide what happens to an inventory submission \
-                           before it becomes anything: GLPI runs this collection against \
-                           every agent report that arrives. They are a RANKED list and the \
-                           first match wins, so the number says nothing on its own - rule 1 \
-                           can end the matter for every submission that reaches it, and a \
-                           rule ranked last fires only on what the 70 above it did not \
-                           claim. What they match on is identity: serial, uuid, mac \
-                           address, name, and whether the report is partial. What they then \
-                           do is one of three things - link the report to an asset that \
-                           already exists, let a new asset be created, or refuse it \
-                           outright. The refusals are the ones this app is built around. A \
-                           rule refuses by setting _ignore_import, GLPI names them plainly \
-                           - Computer import denied, Printer import denied, No creation on \
-                           partial import, the constraint rules - and a submission that \
-                           lands on one gets written to glpi_refusedequipments with the \
-                           rule's own id, which is the table the Refused page reads and the \
-                           only record that the submission ever happened. The agent is told \
-                           nothing: it exits 0 and its log says the report was sent. That \
-                           is the failure this whole app exists to surface, and these are \
-                           the rules that cause it. Measured on 2026-11-20: 17 of the 71 \
-                           can refuse and all 17 are active, the 14 switched off are the \
-                           by-mac and by-uuid matching variants, and \
-                           glpi_refusedequipments holds no rows - so nothing has ever \
-                           actually been refused on this install, which is a finding rather \
-                           than a gap."
-                        .to_string(),
-                    links: vec![InfoLink::new("Rules", "front/rule.php")],
-                    action: rsx! {
-                        button {
-                            class: if open() == Some("import") { "link link-primary font-semibold" } else { "link link-primary" },
-                            onclick: move |_| {
-                                let mut slot = open;
-                                if slot() == Some("import") { slot.set(None) } else { slot.set(Some("import")) }
-                            },
-                            if open() == Some("import") { "hide the rules" } else { "show the rules" }
-                        }
-                    },
-                }
-            }
-
-            StatTile {
-                title: "Skip remaining rules".to_string(),
-                value: b_stops.to_string(),
-                desc: if b_total == 0 {
-                    "no business rules to skip".to_string()
-                } else {
-                    format!("of {b_total} business rules")
-                },
-                body: "The one action whose effect is on the other rules rather than on \
-                       the ticket, and the answer to what happens when a rule chain gets \
-                       long. Why it exists: the two collections on this tab are \
-                       evaluated differently. The import rules stop at the first match - \
-                       RuleImportAssetCollection sets stop_on_first_match true - so GLPI \
-                       walks them in rank order and quits as soon as one claims the \
-                       submission. Business rules do not: RuleCollection leaves that \
-                       false and RuleTicketCollection does not override it, so every \
-                       active rule is evaluated against every ticket create and update, \
-                       and every rule whose criteria hold gets to act. That is linear in \
-                       active rules, paid inside the request that creates the ticket. \
-                       The escape hatch is a rule action, not a setting: \
-                       Rule::getActions offers _stop_rules_processing, labelled Skip \
-                       remaining rules in the interface, and RuleCollection honours it \
-                       by ending the chain for whatever that rule matched. Where you can \
-                       use it: getActions adds it only when the collection does not \
-                       already stop on first match, so it appears on a business rule and \
-                       never on an import one - GLPI hides the hatch exactly where it \
-                       would be redundant. There is no maximum number of rules anywhere \
-                       in GLPI; the ceilings are glpi_rules.id as an unsigned int and \
-                       ranking as a signed one, which nobody will reach, so the thing \
-                       that actually limits a chain is this action and the cost of the \
-                       rules it skips."
-                    .to_string(),
-                links: vec![InfoLink::new("Rules", "front/rule.php")],
-            }
-        }
-
-        if open() == Some("business") {
-            div { class: "mb-5",
-                RuleList {
-                    title: "Business rules".to_string(),
-                    subtitle: format!("{b_total} across {} collections", business.len()),
-                    note: "Three collections in one list, each ranked within its own \u{2014} \
-                           ranks repeat across them because a ticket rule and a change rule \
-                           never compete. Unlike the import rules, these do not stop at the \
-                           first match: every rule whose criteria hold gets to act."
-                        .to_string(),
-                    show_collection: true,
-                    show_denies: false,
-                    rules: business
-                        .iter()
-                        .flat_map(|c| c.rules.iter().map(move |r| (c.name.clone(), r.clone())))
-                        .collect(),
-                }
-            }
-        }
-
-        if open() == Some("import") {
-            if let Some(c) = import {
-                div { class: "mb-5",
-                    RuleList {
-                        title: c.name.clone(),
-                        subtitle: format!("{} in rank order", c.total),
-                        note: "Rank order is the meaning here, not a sort: GLPI walks this \
-                               list from the top and the first rule whose criteria hold ends \
-                               the matter, so everything below it never runs on that \
-                               submission. A rule marked refuses sets _ignore_import - the \
-                               submission goes to glpi_refusedequipments and the agent is \
-                               told nothing."
-                            .to_string(),
-                        show_collection: false,
-                        show_denies: true,
-                        rules: c.rules.iter().map(|r| (c.name.clone(), r.clone())).collect(),
-                    }
-                }
-            }
-        }
-
-        div { class: "max-w-prose space-y-2 text-sm text-base-content/70",
-            for c in report.collections.iter() {
-                p { key: "{c.rule_type}",
-                    span { class: "font-medium", "{c.name}: " }
-                    if c.total == 0 {
-                        "none."
-                    } else if c.denies > 0 {
-                        "{c.total} defined, {c.active} active, {c.denies} of which can refuse an import."
-                    } else {
-                        "{c.total} defined, {c.active} active."
-                    }
-                }
-            }
-            p { class: "text-xs text-base-content/60",
-                "Four of GLPI's nine collections, because each one costs a walk of its \
-                 rules. The other five - itemtype, entity, location, authorizations, \
-                 software category - are reachable the same way when something wants them."
-            }
-        }
-    }
-}
-
 /// The fourth sub-tab, named for HeidiSQL - the client this server is reached
 /// with from the desktop, as distinct from the three sub-tabs beside it, which
 /// are all about the server itself.
@@ -672,6 +338,14 @@ fn Heidi() -> Element {
     // first time that order changed. Not mut here - the strip owns the
     // writing, and it takes its own copy of the signal to do it.
     let at = use_signal(|| None::<String>);
+    // The answer to the last "connect to testdb" click: HeidiSQL opening, or
+    // why it could not.
+    let mut launched = use_signal(|| None::<Result<String, String>>);
+    // Which click the shown answer belongs to. The success line clears itself
+    // after a few seconds - it reports a moment, not a state, and left up it
+    // read as though HeidiSQL were still opening - but only if no newer click
+    // has replaced it in the meantime. Errors stay until the next click.
+    let mut clicks = use_signal(|| 0u32);
 
     rsx! {
         Panel {
@@ -736,6 +410,56 @@ fn Heidi() -> Element {
                         span { class: "text-base-content/60", " - {r.properties.len()}, the same on every table" }
                     }
                 }
+
+                // Not one of the three readings: it opens the client itself,
+                // on the test server (port 3307), through the saved HeidiSQL
+                // session "testdb". The session holds the login, so no
+                // password passes through this page or the backend.
+                span { class: "inline-flex items-center gap-1",
+                    button {
+                        class: "link link-primary",
+                        onclick: move |_| {
+                            launched.set(None);
+                            let this = clicks() + 1;
+                            clicks.set(this);
+                            spawn(async move {
+                                let r = api::heidi_testdb().await;
+                                let ok = r.is_ok();
+                                launched.set(Some(r));
+                                if ok {
+                                    gloo_timers::future::TimeoutFuture::new(6_000).await;
+                                    if clicks() == this {
+                                        launched.set(None);
+                                    }
+                                }
+                            });
+                        },
+                        "connect to testdb"
+                    }
+                    InfoButton {
+                        title: "connect to testdb".to_string(),
+                        body: "Opens HeidiSQL on the TEST database - the writable copy on port \
+                               3307 that the Maria tab\u{2019}s Test database tile refreshes - \
+                               using a saved HeidiSQL session named testdb: the everyday \
+                               session with only the port changed. The session holds the login, \
+                               so no password passes through this page or the backend. If \
+                               HeidiSQL says the session does not exist, create it once in its \
+                               session manager: clone the usual session, name it testdb, set \
+                               the port to 3307. The same heidi login works on both servers, \
+                               because the test copy carries the main server\u{2019}s accounts."
+                            .to_string(),
+                    }
+                }
+            }
+
+            match &*launched.read() {
+                None => rsx! {},
+                Some(Ok(m)) => rsx! { div { class: "mt-2 text-sm text-success", "{m}" } },
+                Some(Err(e)) => rsx! {
+                    div { class: "mt-2 alert alert-error text-sm",
+                        "HeidiSQL could not be opened: {e}"
+                    }
+                },
             }
 
             if open() == Some("plugins") {
@@ -1318,9 +1042,144 @@ fn MariaFacts(
         // items-start is what keeps that honest: without it the shorter of
         // the two stretches to the row's height and shows a tail of empty
         // card below its last line.
+        //
+        // The test copy tile sits under the reading, in the same cell, and
+        // that cell alone stretches to the row's height (lg:self-stretch) so
+        // the tile can grow into whatever the requirements panel leaves
+        // below the reading: the bottoms of the two columns then line up.
+        // The requirements panel keeps items-start, so it never grows a tail.
         div { class: "grid gap-4 items-start lg:grid-cols-2",
-            {reading}
+            div { class: "flex flex-col gap-4 lg:self-stretch",
+                {reading}
+                div { class: "flex flex-1 flex-col [&>section]:flex-1", TestDbCopy {} }
+            }
             {children}
+        }
+    }
+}
+
+/// Copy the main database into the test one: "copy db to testdb".
+///
+/// The test server is a second MariaDB on port 3307 (mysql-test.service),
+/// writable and meant to be broken; this refreshes it from GLPI's. The work
+/// is scripts/db-copy-test.sh, run by the backend as its own user.
+///
+/// TWO CLICKS, like the restart links. The first is a preview: the script
+/// runs with DRY_RUN and lists what would be replaced. The copy itself is a
+/// second, separate button on that preview, because it throws away anything
+/// made in the test copy and a single click should not be able to do that.
+#[component]
+fn TestDbCopy() -> Element {
+    let mut run = use_signal(|| None::<Result<api::RestartRun, String>>);
+    let mut busy = use_signal(|| false);
+
+    let mut start = move |preview: bool| {
+        busy.set(true);
+        run.set(None);
+        spawn(async move {
+            let r = api::db_copy_test(preview).await;
+            run.set(Some(r));
+            busy.set(false);
+        });
+    };
+
+    rsx! {
+        Panel {
+            title: "Test database".to_string(),
+            subtitle: "port 3307 \u{b7} mysql-test.service".to_string(),
+            info: "A second MariaDB on this machine, on port 3307, holding a copy of the \
+                   main one that is yours to change and break. It does not stay in sync on \
+                   its own: this button refreshes it. The copy replaces every database on \
+                   the test server - glpi, glpi_inv, glpi_report and the rest - with what \
+                   the main server holds now, including its accounts, so the same logins \
+                   work there. Anything made in the test copy since the last refresh is \
+                   lost. The main server is only read: one mariadb-dump inside a single \
+                   transaction, which does not block GLPI. Measured at 21 to 27 seconds on \
+                   this install."
+                .to_string(),
+            info_sections: vec![
+                InfoSection::new(
+                    "Two clicks",
+                    "The first click only previews: it lists the databases on both servers \
+                     and changes nothing. The copy is a second button on that preview. \
+                     Running it for real needs GLPI_INV_TEST_DB_COPY=1 in the backend\u{2019}s \
+                     environment; previews work without it.",
+                ),
+                InfoSection::new(
+                    "What stops it reaching GLPI",
+                    "Before dropping anything, the script checks that the server it is about \
+                     to replace reports port 3307 and a different data directory from the main \
+                     one, and refuses otherwise - so a wrong socket path fails safely instead \
+                     of emptying GLPI\u{2019}s database. It also dumps first, to a file, and \
+                     only then touches the test copy: a dump that fails leaves it as it was.",
+                ),
+                InfoSection::new(
+                    "Connecting",
+                    "mariadb -S /run/mysqld-test/mysqld.sock, or 127.0.0.1 port 3307 in \
+                     HeidiSQL. Scheduled events are off there, so glpi_inv\u{2019}s history \
+                     sampler does not keep writing into the copy while you test.",
+                ),
+            ],
+
+            div { class: "flex flex-wrap items-center gap-3",
+                span { class: "text-sm", "copy db to testdb" }
+                button {
+                    class: "btn btn-primary btn-sm",
+                    disabled: busy(),
+                    onclick: move |_| start(true),
+                    "Copy\u{2026}"
+                }
+                if busy() {
+                    span { class: "loading loading-spinner loading-xs" }
+                }
+            }
+
+            match &*run.read() {
+                None => rsx! {},
+                Some(Err(e)) => rsx! {
+                    div { class: "mt-3 alert alert-error text-sm",
+                        div {
+                            div { class: "font-semibold", "The copy did not run." }
+                            pre { class: "mt-1 text-xs break-all whitespace-pre-wrap", "{e}" }
+                        }
+                    }
+                },
+                Some(Ok(r)) => {
+                    let tone = match (r.code, r.preview) {
+                        (0, true) => "alert-info",
+                        (0, false) => "alert-success",
+                        (3, _) => "alert-info",
+                        _ => "alert-warning",
+                    };
+                    let heading = match (r.code, r.preview) {
+                        (0, true) => "This is what would be replaced. Nothing has changed yet.",
+                        (0, false) => "Done: the test copy matches the main database.",
+                        (2, _) => "Refused before anything changed.",
+                        (3, _) => "Not possible right now.",
+                        _ => "It failed partway: the test copy may be incomplete. Run it again.",
+                    };
+                    rsx! {
+                        div { class: "mt-3 {tone} alert items-start text-sm",
+                            div { class: "w-full",
+                                div { class: "font-semibold", "{heading}" }
+                                pre { class: "mt-2 max-h-60 overflow-auto text-xs whitespace-pre-wrap",
+                                    "{r.output}"
+                                }
+                                if r.preview && r.code == 0 {
+                                    div { class: "mt-2",
+                                        button {
+                                            class: "btn btn-warning btn-xs",
+                                            disabled: busy(),
+                                            onclick: move |_| start(false),
+                                            "Replace the test copy now"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -4496,10 +4355,88 @@ fn derive(r: &RightsReport) -> DbCounts {
     }
 }
 
+/// The schema map: GLPI's main menu with the tables behind each entry,
+/// served by the backend at /api/schema-map/view. Regenerate rebuilds it
+/// from the current database and GLPI source - after a GLPI upgrade, or once
+/// a plugin has added tables.
+#[component]
+fn SchemaTile() -> Element {
+    let mut summary = use_resource(|| async move { api::fetch_schema_summary().await });
+    let mut busy = use_signal(|| false);
+    let mut failed = use_signal(|| None::<String>);
+
+    let (value, desc) = match &*summary.read_unchecked() {
+        Some(Ok(s)) => (
+            s.tables
+                .map(|n| n.to_string())
+                .unwrap_or_else(|| "?".into()),
+            format!(
+                "tables, built {}",
+                s.generated_at
+                    .clone()
+                    .unwrap_or_else(|| "at an unknown time".into())
+            ),
+        ),
+        Some(Err(e)) => ("\u{2013}".to_string(), format!("unavailable: {e}")),
+        None => ("\u{2026}".to_string(), "building the map".to_string()),
+    };
+
+    let regenerate = move |_| {
+        busy.set(true);
+        failed.set(None);
+        spawn(async move {
+            match api::regenerate_schema_map().await {
+                Ok(_) => summary.restart(),
+                Err(e) => failed.set(Some(e)),
+            }
+            busy.set(false);
+        });
+    };
+
+    rsx! {
+        StatTile {
+            title: "Schema map".to_string(),
+            value,
+            desc,
+            body: "GLPI's main menu - Assets, Tickets, Problems, Changes and the rest - with \
+                   the database tables behind each entry: the main table, the tables that are \
+                   part of it, the ones attached by itemtype, and the ones it refers to. Built \
+                   from this database's catalogue (information_schema, no GLPI data) and from \
+                   GLPI's own source, which is where its menu, its naming rules and its \
+                   itemtype lists live; GLPI declares no foreign keys. Regenerate after a GLPI \
+                   upgrade or once a plugin has added tables. It only rebuilds the copy this \
+                   app holds in memory and writes nothing."
+                .to_string(),
+            action: rsx! {
+                span { class: "flex flex-wrap items-center gap-x-3 gap-y-1",
+                    a {
+                        class: "link link-primary",
+                        href: "/api/schema-map/view",
+                        target: "_blank",
+                        rel: "noopener",
+                        "Open \u{2197}"
+                    }
+                    button {
+                        class: "link link-primary",
+                        disabled: busy(),
+                        onclick: regenerate,
+                        if busy() { "Regenerating\u{2026}" } else { "Regenerate" }
+                    }
+                    if let Some(e) = failed() {
+                        span { class: "text-error", "{e}" }
+                    }
+                }
+            },
+        }
+    }
+}
+
 #[component]
 fn Counts(counts: DbCounts) -> Element {
     rsx! {
         div { class: "stats stats-vertical sm:stats-horizontal mb-5 w-full border border-base-300 bg-base-100 shadow-sm",
+
+            SchemaTile {}
 
             StatTile {
                 title: "Profiles".to_string(),

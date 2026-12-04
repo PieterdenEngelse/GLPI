@@ -60,6 +60,15 @@ pub struct Config {
     /// unattended install from offering it at all.
     pub db_restart: bool,
 
+    /// Whether the "copy db to testdb" button may run
+    /// scripts/db-copy-test.sh for real. Previews run without it.
+    ///
+    /// Its own flag, per the rule that every write path gets one. It writes
+    /// only the TEST server, never GLPI's - but it replaces everything there,
+    /// and a test database is exactly where someone has work they did not
+    /// mean to lose.
+    pub test_db_copy: bool,
+
     /// The Nix file the nginx page writes, or None when none is configured.
     ///
     /// Must be a path the system config IMPORTS, and - because /etc/nixos is
@@ -144,6 +153,19 @@ pub struct Config {
     /// table of readings.
     pub php_writes: bool,
 
+    /// Whether the PHP page may write any OTHER php.ini setting into that
+    /// same file. Its own flag, not a widening of `php_writes`: turning on
+    /// the Logout tile must not also allow memory_limit or disable_functions
+    /// (docs/claude/writes.md). The file is shared; each writer refuses the
+    /// other's keys.
+    pub php_ini_writes: bool,
+
+    /// Whether the Pools tile may override PHP-FPM pool settings
+    /// (pm.max_children and the like) in that same file. Its own flag:
+    /// these decide how many requests GLPI serves at once, which neither of
+    /// the php.ini flags was granted (docs/claude/writes.md).
+    pub fpm_writes: bool,
+
     /// Whether the report builder may save definitions.
     ///
     /// Its own flag, not folded into any existing one, for the reason the
@@ -158,6 +180,17 @@ pub struct Config {
     /// anyway, because a write into GLPI's schema should take a deliberate
     /// act to enable whatever the table is.
     pub report_writes: bool,
+
+    /// Whether saved SQL reports may be created, changed or deleted.
+    ///
+    /// Its own flag, not GLPI_INV_REPORT_WRITES widened: that one admits
+    /// structured definitions the plugin interprets; this one admits a query
+    /// the plugin RUNS, as GLPI's database account. Both write only the swcat
+    /// plugin's own tables, and the query is held to one read-only SELECT on
+    /// both sides (glpi::sql_reports, swcat inc/sql_report.php) - but saving
+    /// SQL is a different act of consent from saving a "group by" choice.
+    /// Previewing needs no flag: it writes nothing.
+    pub sql_report_writes: bool,
 
     /// The file MariaDB replays at startup, when one is configured.
     ///
@@ -212,6 +245,7 @@ impl Config {
                 .ok()
                 .filter(|s| !s.trim().is_empty()),
             db_restart: enabled("GLPI_INV_DB_RESTART"),
+            test_db_copy: enabled("GLPI_INV_TEST_DB_COPY"),
             nginx_tuning: std::env::var("GLPI_INV_NGINX_TUNING")
                 .ok()
                 .filter(|v| !v.trim().is_empty()),
@@ -220,6 +254,8 @@ impl Config {
                 .ok()
                 .filter(|v| !v.trim().is_empty()),
             php_writes: enabled("GLPI_INV_PHP_WRITES"),
+            php_ini_writes: enabled("GLPI_INV_PHP_INI_WRITES"),
+            fpm_writes: enabled("GLPI_INV_FPM_WRITES"),
             // Default on, unlike the write flags: this records into this
             // app's own schema and the page it feeds is useless without it.
             // Clamped at the bottom because a one-second interval would be
@@ -239,6 +275,7 @@ impl Config {
                 .ok()
                 .filter(|s| !s.trim().is_empty()),
             report_writes: enabled("GLPI_INV_REPORT_WRITES"),
+            sql_report_writes: enabled("GLPI_INV_SQL_REPORT_WRITES"),
             innodb_writes: enabled("GLPI_INV_INNODB_WRITES"),
             variable_writes: enabled("GLPI_INV_VARIABLE_WRITES"),
         })

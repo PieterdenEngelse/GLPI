@@ -13,7 +13,7 @@ use axum::{
     },
     middleware::{self, Next},
     response::IntoResponse,
-    routing::{any, delete, get, post},
+    routing::{any, delete, get, post, put},
     Json, Router,
 };
 use serde::Serialize;
@@ -37,6 +37,10 @@ pub struct AppState {
     /// rather than offering a control with nowhere to write.
     pub php_tuning: Option<crate::glpi::logout::TuningFile>,
     pub php_writes: bool,
+    /// GLPI_INV_PHP_INI_WRITES: the PHP page's settings, same file.
+    pub php_ini_writes: bool,
+    /// GLPI_INV_FPM_WRITES: the Pools tile's pool overrides, same file.
+    pub fpm_writes: bool,
 
     /// How long this process took to answer each of its own routes. Written
     /// by the middleware below on every /api request, read by one endpoint.
@@ -94,7 +98,13 @@ pub struct AppState {
     /// plugin's own table, which GLPI neither logs nor derives state from.
     pub report_writes: bool,
 
+    /// config::Config::sql_report_writes.
+    pub sql_report_writes: bool,
+
     pub db_restart: bool,
+
+    /// config::Config::test_db_copy.
+    pub test_db_copy: bool,
 
     /// The startup file, when one is configured. See
     /// glpi::init_file - it is what makes a change outlive a restart, and
@@ -142,12 +152,19 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/mariadb/slow-log/entries", get(slow_log_entries))
         .route("/api/mariadb/history", get(status_history))
         .route("/api/php/history", get(php_history))
+        .route("/api/php/pools", get(php_pools))
+        .route("/api/php/pools/{name}", post(set_fpm_setting))
+        .route("/api/php/ini", get(php_ini_settings))
+        .route("/api/php/ini/{name}", post(set_php_ini_setting))
         .route("/api/nginx", get(nginx))
         .route("/api/nginx/proxy", get(nginx_proxy))
         .route("/api/nginx/tuning", get(nginx_tuning))
         .route("/api/nginx/tuning/{name}", post(set_nginx_tuning))
         .route("/api/reports", get(report_defs).post(create_report_def))
-        .route("/api/reports/{id}", delete(delete_report_def))
+        .route(
+            "/api/reports/{id}",
+            delete(delete_report_def).put(update_report_def),
+        )
         .route("/api/logout", get(logout_settings))
         .route("/api/logout/{name}", post(set_logout_setting))
         .route("/api/self-timing", get(self_timing))
@@ -163,17 +180,34 @@ pub fn router(state: Arc<AppState>) -> Router {
         // them is a mode the script understands and this process does not
         // interpret.
         .route("/api/db/restart", post(db_restart))
+        .route("/api/db/copy-test", post(db_copy_test))
+        .route("/api/heidi/testdb", post(heidi_testdb))
         .route("/api/field-gaps", get(field_gaps))
         .route("/api/system-status", get(system_status))
         .route("/api/login-sessions", get(login_sessions))
         .route("/api/infocom/{itemtype}/{id}", get(infocom))
         .route("/api/rights", get(rights))
         .route("/api/rules", get(rules))
+        .route("/api/rules/audit", get(rules_audit))
         .route("/api/hardware", get(hardware))
         .route("/api/software", get(software))
         .route("/api/network", get(network))
         .route("/api/logs", get(log_list))
         .route("/api/logs/{file}", get(log_tail))
+        // Under /api even for the HTML page: the dx dev server proxies /api
+        // only, so a path anywhere else would be the SPA's on :8099 and this
+        // page's on :3200 - one link that works in one place.
+        .route("/api/sql-reports", get(sql_reports).post(create_sql_report))
+        .route("/api/sql-reports/preview", post(preview_sql_report))
+        .route("/api/sql-reports/build", post(build_sql_report))
+        .route(
+            "/api/sql-reports/{id}",
+            put(update_sql_report).delete(delete_sql_report),
+        )
+        .route("/api/schema-map", get(schema_map))
+        .route("/api/schema-map/summary", get(schema_map_summary))
+        .route("/api/schema-map/regenerate", post(schema_map_regenerate))
+        .route("/api/schema-map/view", get(schema_map_view))
         // Last, and the reason is a bug this cost an hour of: without it an
         // unknown /api path falls through to the SPA fallback below and comes
         // back as index.html with 200, because a path the frontend owns
@@ -296,7 +330,10 @@ async fn agents(State(state): State<Arc<AppState>>) -> Result<impl IntoResponse,
     // not-landing; and every page here has to mean the same thing by "every
     // machine" or the two disagree about the same fleet.
     let live = crate::glpi::rsql::term("is_deleted", crate::glpi::rsql::Op::Eq, Some("0"));
-    let inventory_age: std::collections::HashMap<i64, i64> = match state
+    //
+    // The same list supplies each agent's computer name, which the page shows
+    // in place of the deviceid the agent is named after.
+    let computers: std::collections::HashMap<i64, (Option<String>, Option<i64>)> = match state
         .glpi
         .get(&crate::glpi::rsql::with_filter("Assets/Computer", &live))
         .await
@@ -315,12 +352,14 @@ async fn agents(State(state): State<Arc<AppState>>) -> Result<impl IntoResponse,
                 if computer.is_deleted == Some(true) {
                     return None;
                 }
-                let hours = computer.hours_since_inventory()?;
-                Some((computer.id, hours))
+                let hours = computer.hours_since_inventory();
+                Some((computer.id, (computer.name, hours)))
             })
             .collect(),
         Err(e) => {
-            tracing::warn!("no computer list, so no not-landing detection: {e:#}");
+            tracing::warn!(
+                "no computer list, so no not-landing detection or computer names: {e:#}"
+            );
             Default::default()
         }
     };
@@ -334,10 +373,13 @@ async fn agents(State(state): State<Arc<AppState>>) -> Result<impl IntoResponse,
                 // Only an agent attached to a Computer can be matched; GLPI
                 // can attach one to other itemtypes, where an id collision
                 // across types would otherwise read the wrong asset's age.
-                let hours = (a.itemtype.as_deref() == Some("Computer"))
-                    .then(|| a.items_id.and_then(|id| inventory_age.get(&id).copied()))
+                let linked = (a.itemtype.as_deref() == Some("Computer"))
+                    .then(|| a.items_id.and_then(|id| computers.get(&id).cloned()))
                     .flatten();
-                out.push(a.status(state.stale_after_hours, hours));
+                let (computer_name, hours) = linked.unwrap_or_default();
+                let mut status = a.status(state.stale_after_hours, hours);
+                status.computer_name = computer_name;
+                out.push(status);
             }
             Err(e) => tracing::warn!("skipping unparseable agent row: {e}; raw={item}"),
         }
@@ -1455,6 +1497,79 @@ async fn mariadb_plugins(
 /// other page's figures do. A COUNT over glpi_rules would be one query
 /// instead of four requests and would quietly report rules the caller cannot
 /// see.
+/// Structural faults in every rule collection GLPI serves. Read-only.
+///
+/// All collections, not the four `rules` tiles: a fault in a location or
+/// mail-collector rule is as real as one in a ticket rule, and the audit is
+/// one request per collection, fixed - it does not grow with the fleet.
+///
+/// The collection list failing is a 502, like every other upstream failure. A
+/// single collection failing is reported on that collection with GLPI's own
+/// message: an unreadable collection must not render as a clean one.
+async fn rules_audit(State(state): State<Arc<AppState>>) -> Result<impl IntoResponse, ApiError> {
+    use crate::glpi::rule_audit::{self, CollectionAudit, Rule};
+
+    let raw = state.glpi.get("Rule/Collection").await?;
+
+    // GLPI's list, then every known collection it left out (see
+    // KNOWN_COLLECTIONS for why the list alone is not enough).
+    let mut types: Vec<(String, String)> = collection(&raw)
+        .iter()
+        .filter_map(|item| {
+            let t = item.get("rule_type")?.as_str()?.to_string();
+            let n = item
+                .get("name")
+                .and_then(|v| v.as_str())
+                .unwrap_or(&t)
+                .to_string();
+            Some((t, n))
+        })
+        .collect();
+    for known in rule_audit::KNOWN_COLLECTIONS {
+        if !types.iter().any(|(t, _)| t == known) {
+            types.push((known.to_string(), known.to_string()));
+        }
+    }
+
+    let mut out = Vec::new();
+    for (rule_type, name) in types {
+        let rule_type = rule_type.as_str();
+        let mut audit = CollectionAudit {
+            rule_type: rule_type.to_string(),
+            name,
+            total: 0,
+            active: 0,
+            stops_on_first_match: rule_audit::stops_on_first_match(rule_type),
+            error: None,
+            findings: Vec::new(),
+        };
+        match state
+            .glpi
+            .get(&format!("Rule/Collection/{rule_type}/Rule"))
+            .await
+        {
+            Ok(rules_raw) => {
+                let rules: Vec<Rule> = collection(&rules_raw)
+                    .into_iter()
+                    .filter_map(|r| match serde_json::from_value::<Rule>(r.clone()) {
+                        Ok(rule) => Some(rule),
+                        Err(e) => {
+                            tracing::warn!("rule audit: skipping unparseable rule: {e}; raw={r}");
+                            None
+                        }
+                    })
+                    .collect();
+                audit.total = rules.len();
+                audit.active = rules.iter().filter(|r| r.is_active == Some(true)).count();
+                audit.findings = rule_audit::audit(rule_type, &rules);
+            }
+            Err(e) => audit.error = Some(format!("{e:#}")),
+        }
+        out.push(audit);
+    }
+    Ok(Json(out))
+}
+
 async fn rules(State(state): State<Arc<AppState>>) -> Result<impl IntoResponse, ApiError> {
     // By the identifier the path takes, not by the collection's name: those
     // names are translated, so a test for "Business rules" answers correctly
@@ -2172,6 +2287,205 @@ async fn status_history(
 /// counters unless somebody added a stub_status location - see the module for
 /// the reasoning. Takes a moment: the two probes are five requests each, and
 /// one of them is a full GLPI bootstrap.
+/// Every php.ini setting the GLPI pool runs with, read live, with who owns
+/// each and what the tuning file asks for. A failure to run PHP is carried in
+/// `error` rather than thrown, so the page can say why the list is missing.
+async fn php_ini_settings(State(state): State<Arc<AppState>>) -> impl IntoResponse {
+    let wanted = state
+        .php_tuning
+        .as_ref()
+        .map(|f| f.current())
+        .unwrap_or_default();
+    let (report, error) = match crate::glpi::php_ini::read(&wanted).await {
+        Ok(r) => (Some(r), None),
+        Err(e) => (None, Some(format!("{e:#}"))),
+    };
+    Json(serde_json::json!({
+        "configured": state.php_tuning.is_some(),
+        "writable": state.php_tuning.is_some() && state.php_ini_writes,
+        "path": state.php_tuning.as_ref().map(|f| f.path().display().to_string()),
+        "report": report,
+        "error": error,
+    }))
+}
+
+/// Writes one php.ini setting into the tuning file. Applies nothing: a
+/// nixos-rebuild switch does.
+///
+/// Refusals in order: no file, no flag, a setting this pool does not have,
+/// one another place owns (read live, so a key glpi.nix starts setting is
+/// refused from the next request on), then the value itself.
+async fn set_php_ini_setting(
+    State(state): State<Arc<AppState>>,
+    Path(name): Path<String>,
+    body: Option<Json<VariableWrite>>,
+) -> axum::response::Response {
+    let refuse = |code: StatusCode, msg: String| {
+        (code, Json(serde_json::json!({ "error": msg }))).into_response()
+    };
+    let Some(file) = state.php_tuning.as_ref() else {
+        return refuse(
+            StatusCode::BAD_REQUEST,
+            "No tuning file is configured (GLPI_INV_PHP_TUNING), so there is nowhere to \
+             keep this."
+                .into(),
+        );
+    };
+    if !state.php_ini_writes {
+        return refuse(
+            StatusCode::FORBIDDEN,
+            "php.ini settings are read-only in this backend. Start it with \
+             GLPI_INV_PHP_INI_WRITES=1 to allow changes."
+                .into(),
+        );
+    }
+    let report = match crate::glpi::php_ini::read(&file.current()).await {
+        Ok(r) => r,
+        Err(e) => {
+            return refuse(
+                StatusCode::BAD_GATEWAY,
+                format!("Could not read the pool's settings to check this one: {e:#}"),
+            )
+        }
+    };
+    let Some(current) = report.settings.iter().find(|s| s.name == name) else {
+        return refuse(
+            StatusCode::BAD_REQUEST,
+            format!("{name} is not a setting of this PHP."),
+        );
+    };
+    // Clearing is always allowed: it only removes a line this app wrote.
+    let value = body.map(|Json(b)| b.value);
+    if value.is_some() {
+        let why = match current.owner {
+            "pool" => None,
+            "package" => Some(format!(
+                "{name} is set in glpi.nix (php.buildEnv extraConfig), which PHP loads after \
+                 this file and which therefore wins. Writing it here would change nothing. \
+                 Change it there."
+            )),
+            "logout" => Some(format!(
+                "{name} is one of the Logout tile's settings. Change it there."
+            )),
+            _ => Some(format!(
+                "{name} can only be set by a running script (ini_set), not in php.ini."
+            )),
+        };
+        if let Some(why) = why {
+            return refuse(StatusCode::BAD_REQUEST, why);
+        }
+    }
+    match file.set_ini(&name, value.as_deref()) {
+        Ok(set) => {
+            tracing::info!("php.ini setting: {name} -> {value:?} ({} set)", set.len());
+            let stored = set.iter().find(|(n, _)| *n == name).map(|(_, v)| v.clone());
+            Json(serde_json::json!({
+                "name": name,
+                "wanted": stored,
+                "note": "Written. A nixos-rebuild switch is what applies it.",
+            }))
+            .into_response()
+        }
+        Err(e) => refuse(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+/// PHP-FPM's pools as the running master was configured. Reads /proc and one
+/// file; no GLPI or database call, so it cannot fail on either.
+async fn php_pools(State(state): State<Arc<AppState>>) -> impl IntoResponse {
+    let wanted = state
+        .php_tuning
+        .as_ref()
+        .map(|f| f.fpm_current())
+        .unwrap_or_default();
+    let pools = crate::glpi::fpm::read(&wanted);
+    let mut v = serde_json::to_value(pools).unwrap_or_default();
+    if let Some(o) = v.as_object_mut() {
+        o.insert("configured".into(), state.php_tuning.is_some().into());
+        o.insert(
+            "writable".into(),
+            (state.php_tuning.is_some() && state.fpm_writes).into(),
+        );
+        o.insert(
+            "path".into(),
+            state
+                .php_tuning
+                .as_ref()
+                .map(|f| f.path().display().to_string())
+                .into(),
+        );
+    }
+    Json(v)
+}
+
+/// Overrides one setting of the GLPI pool in the tuning file. Applies
+/// nothing: a nixos-rebuild switch does.
+///
+/// Refusals in order: no file, no flag, a key that is not editable, a value
+/// of the wrong shape, then a combination PHP-FPM would refuse to start with
+/// - checked against the live pool with every pending override applied.
+async fn set_fpm_setting(
+    State(state): State<Arc<AppState>>,
+    Path(name): Path<String>,
+    body: Option<Json<VariableWrite>>,
+) -> axum::response::Response {
+    let refuse = |code: StatusCode, msg: String| {
+        (code, Json(serde_json::json!({ "error": msg }))).into_response()
+    };
+    let Some(file) = state.php_tuning.as_ref() else {
+        return refuse(
+            StatusCode::BAD_REQUEST,
+            "No tuning file is configured (GLPI_INV_PHP_TUNING), so there is nowhere to \
+             keep this."
+                .into(),
+        );
+    };
+    if !state.fpm_writes {
+        return refuse(
+            StatusCode::FORBIDDEN,
+            "Pool settings are read-only in this backend. Start it with \
+             GLPI_INV_FPM_WRITES=1 to allow changes."
+                .into(),
+        );
+    }
+    let wanted = file.fpm_current();
+    let value = match body.map(|Json(b)| b.value) {
+        None => None,
+        Some(v) => {
+            let live = crate::glpi::fpm::read(&[])
+                .pools
+                .into_iter()
+                .find(|p| p.name == crate::glpi::logout::POOL)
+                .map(|p| p.settings)
+                .unwrap_or_default();
+            let others: Vec<(String, String)> =
+                wanted.iter().filter(|(n, _)| *n != name).cloned().collect();
+            match crate::glpi::fpm::check(&name, &v, &live, &others) {
+                Ok(v) => Some(v),
+                Err(e) => return refuse(StatusCode::BAD_REQUEST, e),
+            }
+        }
+    };
+    if value.is_none() && !wanted.iter().any(|(n, _)| *n == name) {
+        return refuse(
+            StatusCode::BAD_REQUEST,
+            format!("{name} is not overridden in the tuning file, so there is nothing to undo."),
+        );
+    }
+    match file.set_fpm(&name, value.as_deref()) {
+        Ok(set) => {
+            tracing::info!("pool setting: {name} -> {value:?} ({} set)", set.len());
+            Json(serde_json::json!({
+                "name": name,
+                "wanted": value,
+                "note": "Written. A nixos-rebuild switch is what applies it.",
+            }))
+            .into_response()
+        }
+        Err(e) => refuse(StatusCode::BAD_REQUEST, e),
+    }
+}
+
 async fn nginx(State(state): State<Arc<AppState>>) -> Result<impl IntoResponse, ApiError> {
     Ok(Json(crate::glpi::nginx::report(&state.glpi_url).await))
 }
@@ -2735,6 +3049,121 @@ struct RestartRequest {
 /// rule: a human consents to this specific restart, at the moment it happens.
 /// The flag here is a separate question - whether an install offers the
 /// control at all.
+#[derive(Debug, serde::Deserialize)]
+struct CopyTestRequest {
+    #[serde(default)]
+    preview: bool,
+}
+
+/// Replace the TEST MariaDB's contents with a fresh copy of the main one.
+///
+/// Like db_restart: checks its flag, runs scripts/db-copy-test.sh, and
+/// returns what the script said with its own exit code. A preview runs with
+/// DRY_RUN and is allowed with the flag off, so the button can always say
+/// what it would do. 409 when a copy is already running - see db_copy.
+async fn db_copy_test(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<CopyTestRequest>,
+) -> axum::response::Response {
+    if !state.test_db_copy && !req.preview {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({
+                "error": "Copying to the test database is disabled in this backend. Add \
+                          GLPI_INV_TEST_DB_COPY=1 to ~/.config/glpi-inv/env and restart \
+                          glpi-inv.service to allow it. Previews work without it."
+            })),
+        )
+            .into_response();
+    }
+
+    match crate::db_copy::run(req.preview).await {
+        Ok(run) => {
+            if !run.preview {
+                tracing::warn!("db-copy-test.sh exited {}", run.code);
+            }
+            Json(run).into_response()
+        }
+        Err(e) => {
+            let status = if e.starts_with("A copy is already running") {
+                StatusCode::CONFLICT
+            } else {
+                StatusCode::INTERNAL_SERVER_ERROR
+            };
+            (status, Json(serde_json::json!({ "error": e }))).into_response()
+        }
+    }
+}
+
+/// Open HeidiSQL on the TEST database: its saved session named "testdb".
+///
+/// The session - a copy of the everyday one with port 3307 - lives in
+/// HeidiSQL's own settings, so this never sees or passes a password. Passing
+/// one as -p would put it in argv, readable by every local user through ps.
+///
+/// FIXED COMMAND, NOTHING FROM THE REQUEST. The body is ignored, so this
+/// endpoint can only ever start this one program with this one argument.
+///
+/// Launched through `systemd-run --user` rather than as a child of this
+/// process: glpi-inv.service is restarted by every deploy, and with the
+/// default KillMode a child would be killed with it - closing the reader's
+/// HeidiSQL window mid-edit. A transient unit of its own outlives us.
+///
+/// Not a write, so no GLPI_INV_* flag: it starts a desktop client and changes
+/// no data. What the client then does is the reader's own business, on the
+/// test server.
+async fn heidi_testdb() -> axum::response::Response {
+    let Some(home) = std::env::var_os("HOME") else {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "error": "HOME is not set, so HeidiSQL cannot be found" })),
+        )
+            .into_response();
+    };
+    // The wrapper, not the store binary: on NixOS HeidiSQL only finds its
+    // client library inside the wrapper's sandbox (heidisql-nixos-ldconfig).
+    let heidi = std::path::Path::new(&home).join(".local/bin/heidisql");
+    if !heidi.exists() {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({
+                "error": format!("HeidiSQL was not found at {}", heidi.display())
+            })),
+        )
+            .into_response();
+    }
+
+    let out = tokio::process::Command::new("systemd-run")
+        .args(["--user", "--collect", "--quiet", "--"])
+        .arg(&heidi)
+        .arg("--description=testdb")
+        .output()
+        .await;
+    match out {
+        Ok(o) if o.status.success() => Json(serde_json::json!({
+            "launched": true,
+            "message": "HeidiSQL is opening the testdb session (127.0.0.1:3307)."
+        }))
+        .into_response(),
+        Ok(o) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({
+                "error": format!(
+                    "systemd-run exited {}: {}",
+                    o.status,
+                    String::from_utf8_lossy(&o.stderr).trim()
+                )
+            })),
+        )
+            .into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "error": format!("could not run systemd-run: {e}") })),
+        )
+            .into_response(),
+    }
+}
+
 async fn db_restart(
     State(state): State<Arc<AppState>>,
     Json(req): Json<RestartRequest>,
@@ -2874,6 +3303,44 @@ async fn refused(State(state): State<Arc<AppState>>) -> Result<impl IntoResponse
     }))
 }
 
+// --------------------------------------------------------------- schema map
+
+/// The database the map is read from. Unlike the Refused page this one has
+/// nothing to fall back to without it, so a missing GLPI_DB_URL is an error
+/// that names the setting rather than an empty map.
+fn schema_db(state: &AppState) -> Result<&Db, ApiError> {
+    state.db.as_ref().ok_or_else(|| {
+        ApiError(anyhow::anyhow!(
+            "GLPI_DB_URL is not set, so there is no database to map"
+        ))
+    })
+}
+
+async fn schema_map(State(state): State<Arc<AppState>>) -> Result<impl IntoResponse, ApiError> {
+    let m = crate::glpi::schema_map::get(schema_db(&state)?).await?;
+    Ok(Json(m.as_ref().clone()))
+}
+
+async fn schema_map_summary(
+    State(state): State<Arc<AppState>>,
+) -> Result<impl IntoResponse, ApiError> {
+    let m = crate::glpi::schema_map::get(schema_db(&state)?).await?;
+    Ok(Json(m.summary()))
+}
+
+/// Rebuilds the map from the current database and GLPI source. Writes
+/// nothing - the result lives in this process's memory - so no flag.
+async fn schema_map_regenerate(
+    State(state): State<Arc<AppState>>,
+) -> Result<impl IntoResponse, ApiError> {
+    let m = crate::glpi::schema_map::regenerate(schema_db(&state)?).await?;
+    Ok(Json(m.summary()))
+}
+
+async fn schema_map_view() -> impl IntoResponse {
+    axum::response::Html(include_str!("../glpi/schema_map.html"))
+}
+
 // ----------------------------------------------------------- report builder
 
 /// Saved report definitions.
@@ -2940,6 +3407,47 @@ async fn create_report_def(
     }
 }
 
+async fn update_report_def(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<i64>,
+    Json(def): Json<crate::glpi::reports::NewReport>,
+) -> axum::response::Response {
+    let Some(db) = state.db.as_ref() else {
+        return no_db();
+    };
+
+    // The same flag as create and delete, deliberately: an edit writes
+    // nothing those two together could not (docs/claude/writes.md).
+    if !state.report_writes {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({
+                "error": "Report definitions are read-only in this backend. Start it with \
+                          GLPI_INV_REPORT_WRITES=1 to allow editing.",
+            })),
+        )
+            .into_response();
+    }
+
+    match db.update_report_def(id, &def).await {
+        Ok(Err(invalid)) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": invalid.message() })),
+        )
+            .into_response(),
+        Ok(Ok(true)) => {
+            tracing::info!("report definition {id} updated: {}", def.name);
+            Json(serde_json::json!({ "updated": id })).into_response()
+        }
+        Ok(Ok(false)) => (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({ "error": "No such report definition." })),
+        )
+            .into_response(),
+        Err(e) => db_error(&e),
+    }
+}
+
 async fn delete_report_def(
     State(state): State<Arc<AppState>>,
     Path(id): Path<i64>,
@@ -2967,6 +3475,181 @@ async fn delete_report_def(
         Ok(false) => (
             StatusCode::NOT_FOUND,
             Json(serde_json::json!({ "error": "No such report definition." })),
+        )
+            .into_response(),
+        Err(e) => db_error(&e),
+    }
+}
+
+// ------------------------------------------------------------- SQL reports
+
+async fn sql_reports(State(state): State<Arc<AppState>>) -> axum::response::Response {
+    let Some(db) = state.db.as_ref() else {
+        return no_db();
+    };
+    let present = match db.sql_reports_table_exists().await {
+        Ok(p) => p,
+        Err(e) => return db_error(&e),
+    };
+    let reports = if present {
+        match db.sql_reports().await {
+            Ok(r) => r,
+            Err(e) => return db_error(&e),
+        }
+    } else {
+        Vec::new()
+    };
+    Json(serde_json::json!({
+        "reports": reports,
+        // False until the updated swcat plugin has run once in GLPI: it
+        // creates the table. The UI says that rather than showing an empty
+        // list, which would read as "no reports yet".
+        "table_present": present,
+        "writes_enabled": state.sql_report_writes,
+        "preview_rows": crate::glpi::sql_reports::PREVIEW_ROWS,
+    }))
+    .into_response()
+}
+
+#[derive(serde::Deserialize)]
+struct PreviewBody {
+    query: String,
+}
+
+/// Runs a query read-only and returns at most PREVIEW_ROWS rows. Writes
+/// nothing, so no flag - but it is held to exactly the rules the plugin
+/// applies, because it runs as this app's own (all-privileges) account.
+async fn preview_sql_report(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<PreviewBody>,
+) -> axum::response::Response {
+    let Some(db) = state.db.as_ref() else {
+        return no_db();
+    };
+    match db.sql_preview(&body.query).await {
+        Ok(Ok(p)) => Json(p).into_response(),
+        Ok(Err(why)) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": why })),
+        )
+            .into_response(),
+        Err(e) => db_error(&e),
+    }
+}
+
+/// The graphical builder: a spec in, one SELECT out, checked against the
+/// live catalogue (glpi::sql_builder). Writes nothing, so no flag; the SQL it
+/// returns still goes through the same check and read-only preview.
+async fn build_sql_report(
+    State(state): State<Arc<AppState>>,
+    Json(spec): Json<crate::glpi::sql_builder::Spec>,
+) -> axum::response::Response {
+    let Some(db) = state.db.as_ref() else {
+        return no_db();
+    };
+    let map = match crate::glpi::schema_map::get(db).await {
+        Ok(m) => m,
+        Err(e) => return db_error(&e),
+    };
+    match crate::glpi::sql_builder::build(&map, &spec) {
+        Ok(sql) => match crate::glpi::sql_reports::check(&sql) {
+            None => Json(serde_json::json!({ "sql": sql })).into_response(),
+            // Only a value can trip this - "into" typed in a condition, say.
+            Some(why) => (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({ "error": format!("The generated query would be refused: {why} Check the condition values.") })),
+            )
+                .into_response(),
+        },
+        Err(why) => (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "error": why }))).into_response(),
+    }
+}
+
+fn sql_writes_refused(what: &str) -> axum::response::Response {
+    (
+        StatusCode::FORBIDDEN,
+        Json(serde_json::json!({
+            "error": format!(
+                "SQL reports are read-only in this backend. Start it with \
+                 GLPI_INV_SQL_REPORT_WRITES=1 to allow {what}."
+            ),
+        })),
+    )
+        .into_response()
+}
+
+async fn save_sql(
+    state: &AppState,
+    id: Option<i64>,
+    body: &crate::glpi::sql_reports::NewSqlReport,
+) -> axum::response::Response {
+    let Some(db) = state.db.as_ref() else {
+        return no_db();
+    };
+    if !state.sql_report_writes {
+        return sql_writes_refused("saving");
+    }
+    match db.sql_reports_table_exists().await {
+        Ok(true) => {}
+        Ok(false) => {
+            return (
+                StatusCode::CONFLICT,
+                Json(serde_json::json!({
+                    "error": "The swcat plugin has not created its SQL reports table yet: deploy \
+                              the updated plugin and open any GLPI page once.",
+                })),
+            )
+                .into_response()
+        }
+        Err(e) => return db_error(&e),
+    }
+    match db.save_sql_report(id, body).await {
+        Ok(Ok(id)) => {
+            tracing::info!("SQL report {id} saved: {}", body.name);
+            Json(serde_json::json!({ "id": id })).into_response()
+        }
+        Ok(Err(why)) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": why })),
+        )
+            .into_response(),
+        Err(e) => db_error(&e),
+    }
+}
+
+async fn create_sql_report(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<crate::glpi::sql_reports::NewSqlReport>,
+) -> axum::response::Response {
+    save_sql(&state, None, &body).await
+}
+
+async fn update_sql_report(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<i64>,
+    Json(body): Json<crate::glpi::sql_reports::NewSqlReport>,
+) -> axum::response::Response {
+    save_sql(&state, Some(id), &body).await
+}
+
+async fn delete_sql_report(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<i64>,
+) -> axum::response::Response {
+    let Some(db) = state.db.as_ref() else {
+        return no_db();
+    };
+    if !state.sql_report_writes {
+        return sql_writes_refused("deleting");
+    }
+    match db.delete_sql_report(id).await {
+        Ok(true) => {
+            tracing::info!("SQL report {id} deleted");
+            Json(serde_json::json!({ "deleted": id })).into_response()
+        }
+        Ok(false) => (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({ "error": "No such SQL report." })),
         )
             .into_response(),
         Err(e) => db_error(&e),

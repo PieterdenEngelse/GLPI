@@ -2033,11 +2033,8 @@ fn RuleLoadPanel(report: api::RulesReport) -> Element {
                 "The rules themselves, per collection and in rank order, are on "
                 Link {
                     class: "link link-primary",
-                    to: Route::Db {
-                        tab: "rules".to_string(),
-                        sub: String::new(),
-                    },
-                    "db \u{00b7} rules"
+                    to: Route::Rules {},
+                    "Rules"
                 }
                 "."
             }

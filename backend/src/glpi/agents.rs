@@ -67,6 +67,13 @@ pub struct AgentStatus {
     /// So a fresh contact beside a stale inventory means the submissions are
     /// arriving and being discarded.
     pub not_landing: bool,
+
+    /// Name of the Computer this agent is attached to (`glpi_computers.name`,
+    /// e.g. "nixos"). Not a field of GLPI's Agent schema - joined in by this
+    /// app - because the agent's own `name` is its deviceid on most installs,
+    /// "nixos-2026-10-31-08-36-00", which nobody recognises as their machine.
+    /// None when the agent is not linked to a live Computer.
+    pub computer_name: Option<String>,
 }
 
 /// Is this agent reporting while its asset goes un-updated?
@@ -134,6 +141,7 @@ impl Agent {
             stale,
             not_landing: not_landing(stale, inventory_hours, stale_after_hours),
             hours_since_contact: hours,
+            computer_name: None,
             agent: self,
         }
     }

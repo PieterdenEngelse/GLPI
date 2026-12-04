@@ -20,6 +20,10 @@ pub fn Panel(
     /// heading instead of as controls parked on the right.
     #[props(default = None)]
     beside_title: Option<Element>,
+    /// Rendered on the subtitle line, right after its text - for an info
+    /// button that explains a word IN the subtitle rather than the panel.
+    #[props(default = None)]
+    after_subtitle: Option<Element>,
     /// Explains what this panel shows. RERAG's rule: every control or figure
     /// a reader could misread gets its own modal, not a tooltip.
     #[props(default = None)]
@@ -49,7 +53,16 @@ pub fn Panel(
                         }
                     }
                     if let Some(s) = subtitle {
-                        p { class: "text-xs text-base-content/60", "{s}" }
+                        if let Some(after) = after_subtitle {
+                            // A div, not a p: the info button's modal is a
+                            // block element and is not allowed inside a p.
+                            div { class: "flex flex-wrap items-center gap-1 text-xs text-base-content/60",
+                                span { "{s}" }
+                                {after}
+                            }
+                        } else {
+                            p { class: "text-xs text-base-content/60", "{s}" }
+                        }
                     }
                 }
                 if let Some(a) = actions {

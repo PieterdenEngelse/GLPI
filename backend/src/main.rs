@@ -50,12 +50,16 @@ async fn main() -> Result<()> {
             .as_deref()
             .map(crate::glpi::logout::TuningFile::new),
         php_writes: cfg.php_writes,
+        php_ini_writes: cfg.php_ini_writes,
+        fpm_writes: cfg.fpm_writes,
         started: std::time::Instant::now(),
         static_dir,
         innodb_writes: cfg.innodb_writes,
         variable_writes: cfg.variable_writes,
         report_writes: cfg.report_writes,
+        sql_report_writes: cfg.sql_report_writes,
         db_restart: cfg.db_restart,
+        test_db_copy: cfg.test_db_copy,
         // A path, not an open file: it is read and rewritten per request,
         // because it is also whatever someone edited on the server since.
         init: cfg.init_file.as_deref().map(glpi::init_file::InitFile::new),

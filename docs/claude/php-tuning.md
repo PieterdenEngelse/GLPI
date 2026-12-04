@@ -44,6 +44,48 @@ Worth not undoing:
   "fall back to a week", so at 0 the two halves of one setting disagree about
   what was asked for.
 
+## Every other setting: the PHP page (2026-12-03)
+
+`glpi::php_ini` lists all of the pool's php.ini settings, live, and
+`POST /api/php/ini/{name}` writes any of them into the same tuning file,
+behind `GLPI_INV_PHP_INI_WRITES`. Worth not undoing:
+
+- **Read by running the pool's own PHP.** `systemctl show phpfpm-glpi`
+  gives the php-fpm binary and its `-c` ini; the `php` CLI beside it, with
+  that ini, scans the same directory, so `ini_get_all()` is what the pool
+  sees. Except six settings the CLI forces over every ini file
+  (`CLI_FORCED`: `max_execution_time` reads 0 there while the pool runs
+  600). Those are read from the ini files, falling back to PHP's built-in
+  default. `get_cfg_var()` does not help: it shows the forced value too.
+- **Ownership is read live, not hardcoded.** A key set in the scanned ini
+  (glpi.nix's `extraConfig`) is "package" and refused, for the reason the
+  section above measured. The Logout tile's keys are refused here and its
+  writer refuses everything else, so neither flag reaches the other's
+  settings. `PHP_INI_USER` (access 1) cannot be set in php.ini at all.
+- **Values are checked for the two grammars they land in, not for meaning.**
+  No control characters, no `''` or `${` (Nix), no `;` outside a fully
+  double-quoted value (php.ini comment). PHP validates the meaning when it
+  restarts, and reports a bad value in the journal.
+
+## Pool settings: the Pools tile (2026-12-03)
+
+`POST /api/php/pools/{name}` overrides the GLPI pool's own settings, behind
+`GLPI_INV_FPM_WRITES`, as lines in the same tuning file:
+`services.phpfpm.pools.glpi.settings."pm.max_children" = lib.mkForce "40";`
+(hence the file's header is `{ lib, ... }:`). Worth not undoing:
+
+- **`lib.mkForce` is required, not stylistic.** glpi.nix sets these as plain
+  attributes of `settings`, and a second plain definition of the same key is
+  a rebuild error. Unlike php.ini there is no silent loser here: the
+  override always wins.
+- **Only process management and request limits are editable** (`EDITABLE`
+  in `glpi::fpm`). `user`, `group` and `listen*` are not: a change there
+  cuts nginx off from PHP, and the way back needs a shell.
+- **Combinations are checked against FPM's startup rules** on the live pool
+  with every pending override applied: spare servers not above
+  `pm.max_children`, min not above max, start between them. PHP-FPM refuses
+  to start otherwise, which after a rebuild means GLPI is down.
+
 ---
 
 Part of the guidance in [CLAUDE.md](../../CLAUDE.md).

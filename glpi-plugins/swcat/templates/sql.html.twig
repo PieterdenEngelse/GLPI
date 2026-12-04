@@ -1,0 +1,53 @@
+{#
+ # One saved SQL report, rendered by report/sql.php. Every value is escaped by
+ # Twig's autoescape: the rows are data from the database, never markup.
+ #}
+
+<div class="card mb-3">
+    <div class="card-body">
+        <h2 class="card-title">{{ name }}</h2>
+        {% if comment %}<p class="mb-2">{{ comment }}</p>{% endif %}
+        <p class="text-muted mb-0"><small>
+            {{ __('A saved SQL query, run read-only against the database. Its rows are not filtered by your entities or profile the way GLPI\'s own lists are.', 'swcat') }}
+        </small></p>
+        <details class="mt-2">
+            <summary class="text-muted"><small>{{ __('Show the query', 'swcat') }}</small></summary>
+            <pre class="mt-2 mb-0 p-2 bg-light border rounded"><code>{{ query }}</code></pre>
+        </details>
+    </div>
+</div>
+
+{% if error %}
+    <div class="alert alert-danger">
+        <strong>{{ __('The query could not run.', 'swcat') }}</strong>
+        <div class="mt-1"><code>{{ error }}</code></div>
+    </div>
+{% else %}
+    <div class="card mb-3">
+        <div class="card-body">
+            <p class="text-muted">
+                {{ rows|length }} {{ rows|length == 1 ? __('row', 'swcat') : __('rows', 'swcat') }}
+                · {{ ms }} ms
+                {% if truncated %}
+                    · <strong>{{ __('showing the first %d only', 'swcat')|format(max_rows) }}</strong>
+                {% endif %}
+            </p>
+            {% if rows is empty %}
+                <div class="text-muted">{{ __('The query ran and returned no rows.', 'swcat') }}</div>
+            {% else %}
+                <div class="table-responsive">
+                    <table class="table table-sm table-striped table-hover">
+                        <thead>
+                            <tr>{% for c in columns %}<th>{{ c }}</th>{% endfor %}</tr>
+                        </thead>
+                        <tbody>
+                            {% for r in rows %}
+                                <tr>{% for v in r %}<td>{% if v is null %}<span class="text-muted">NULL</span>{% else %}{{ v }}{% endif %}</td>{% endfor %}</tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% endif %}
+        </div>
+    </div>
+{% endif %}

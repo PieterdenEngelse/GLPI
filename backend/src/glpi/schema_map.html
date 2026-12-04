@@ -1,0 +1,697 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GLPI menu schema</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@500;700&family=Red+Hat+Mono:wght@400;500&family=Red+Hat+Text:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a technical reference, entered the way GLPI itself is entered
+   IDEA GLPI's own main menu as the index; each entry opens the sheet of tables behind it
+   PICTURE the entry's table map: parts of it on the left, the main table in the middle, what it refers to on the right
+   COLOUR oxford blue band, white sheet, magenta for the main table, blue for links
+   TYPE Red Hat Display + Red Hat Text, Red Hat Mono for table and column names
+   LAYOUT laptop: band with the six menu sections, entry buttons, then map and column sheet; phone: same order stacked */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#070f26);--panel:light-dark(#f3f5fa,#0e1a3a);--line:light-dark(#d9deea,#22305a);--ink:light-dark(#0b1f4b,#e8ecf7);--mute:light-dark(#55607d,#9aa6c6);--band:#0b1f4b;--acc:light-dark(#c40e53,#ff4f8e);--accbg:light-dark(#fde7ef,#3a0c22);--link:light-dark(#1f4fbf,#8fb2ff)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 "Red Hat Text",system-ui,sans-serif;overflow-x:clip;margin:0}
+.pad{padding-left:max(4vw,16px,env(safe-area-inset-left,0px));padding-right:max(4vw,16px,env(safe-area-inset-right,0px))}
+header{background:var(--band);color:#fff;margin-top:calc(-1*env(safe-area-inset-top,0px));padding-top:calc(env(safe-area-inset-top,0px) + 26px);padding-bottom:0}
+.wrap{max-width:1400px}
+h1{font:700 clamp(32px,4vw,44px)/1.05 "Red Hat Display",sans-serif;letter-spacing:-.02em;margin:0 0 8px}
+header p{margin:0 0 20px;max-width:72ch;color:#c9d3ee;font-size:15px}
+header code{color:#fff;font:500 14px "Red Hat Mono",monospace}
+.secs{display:flex;gap:4px;flex-wrap:wrap}
+.secs button{font:600 16px "Red Hat Display",sans-serif;color:#c9d3ee;background:transparent;border:0;border-radius:8px 8px 0 0;padding:12px 18px;cursor:pointer;min-height:44px}
+.secs button:hover{color:#fff;background:rgba(255,255,255,.08)}
+.secs button[aria-selected=true]{background:var(--bg);color:var(--ink)}
+.secs small{font:400 13px "Red Hat Text",sans-serif;opacity:.7;margin-left:6px}
+.entries{display:flex;flex-wrap:wrap;gap:6px;padding-block:18px 6px}
+.entries a{font:500 14px "Red Hat Text",sans-serif;color:var(--ink);text-decoration:none;border:1px solid var(--line);border-radius:999px;padding:7px 14px;min-height:36px;display:inline-flex;align-items:center;gap:6px}
+.entries a:hover{border-color:var(--link)}
+.entries a.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.entries a.nt{border-style:dashed}
+.entries.grouped{display:block}
+.places{display:inline-flex;border:1px solid var(--line);border-radius:10px;padding:3px;gap:3px;margin-bottom:6px}
+.places a{border:0;border-radius:7px;font:600 15px "Red Hat Display",sans-serif;padding:7px 18px}
+.places a.on{background:var(--ink);color:var(--bg)}
+.placehint{font-size:13px;color:var(--mute);margin:0 0 12px;max-width:80ch}
+.grps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:10px 24px}
+.grp h4{font:600 14px "Red Hat Display",sans-serif;margin:0 0 6px;color:var(--mute)}
+.grp div{display:flex;flex-wrap:wrap;gap:6px}
+.crumb{font-size:14px;color:var(--mute);margin:10px 0 -6px}
+main{padding-block:10px 48px}
+h2{font:700 clamp(26px,3vw,36px)/1.1 "Red Hat Display",sans-serif;letter-spacing:-.02em;margin:10px 0 4px}
+.sub{color:var(--mute);font-size:15px;margin:0 0 18px;max-width:80ch}
+.sub code,.note code{font:500 13px "Red Hat Mono",monospace;color:var(--ink)}
+.map{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,300px) minmax(0,1fr);align-items:start;background:var(--panel);border-radius:12px;padding:18px;gap:0}
+.side{display:flex;flex-direction:column;gap:4px}
+.side.l{padding-right:22px}
+.side.r{padding-left:22px}
+.side h3,.blk h3{font:600 15px "Red Hat Display",sans-serif;margin:0 0 2px}
+.side .hint{font-size:13px;color:var(--mute);margin:0 0 6px}
+.chip{display:flex;justify-content:space-between;gap:8px;font:400 13px "Red Hat Mono",monospace;padding:5px 9px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);text-decoration:none;position:relative;cursor:pointer;text-align:left;width:100%}
+.chip:hover{border-color:var(--link)}
+.chip.sel{outline:2px solid var(--acc);outline-offset:-1px}
+.chip b{font-weight:500;overflow-wrap:anywhere}
+.chip small{color:var(--mute);font-size:13px;overflow-wrap:anywhere;text-align:right}
+.cw{position:relative;display:flex;gap:4px;align-items:stretch}
+.cw .chip{flex:1}
+.side.l .cw::after,.side.r .cw::before{content:"";position:absolute;top:50%;width:22px;border-top:1.5px solid var(--link)}
+.side.l .cw::after{right:-23px}
+.side.r .cw::before{left:-23px}
+.ib{flex:none;width:30px;min-height:30px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--link);font:600 14px "Red Hat Display",serif;font-style:italic;cursor:pointer}
+.ib:hover{border-color:var(--link)}
+.mtw{position:relative}
+.mtw .ib{position:absolute;top:8px;right:8px;background:rgba(255,255,255,.18);border-color:rgba(255,255,255,.5);color:#fff}
+.mt b{padding-right:36px}
+.colhead{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.colhead .ib{width:auto;padding:0 10px;font-style:normal;font-weight:500;font-family:"Red Hat Text",sans-serif;font-size:13px}
+.core{display:flex;flex-direction:column;gap:8px}
+.mt{background:var(--acc);color:#fff;border-radius:10px;padding:12px 14px;cursor:pointer;border:0;text-align:left;font:inherit;width:100%}
+.mt.sel{box-shadow:0 0 0 3px var(--accbg),0 0 0 5px var(--acc)}
+.mt b{display:block;font:500 15px "Red Hat Mono",monospace;overflow-wrap:anywhere}
+.mt span{display:block;font-size:13px;opacity:.9;margin-top:6px;line-height:1.45}
+.mt i{font-style:normal;font-family:"Red Hat Mono",monospace;font-size:12px}
+.more{font:500 13px "Red Hat Text",sans-serif;color:var(--link);background:none;border:0;padding:4px 9px;cursor:pointer;text-align:left}
+.none{font-size:13px;color:var(--mute);padding:4px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:6px;background:var(--panel);border-radius:12px;padding:16px}
+.blk{margin-top:26px}
+.blk details{margin-top:8px}
+.blk summary{cursor:pointer;font-size:14px;color:var(--link)}
+.poly{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}
+.poly .cw .chip{width:auto}
+dialog#info{border:0;border-radius:14px;padding:0;width:min(900px,94vw);max-height:92vh;background:var(--bg);color:var(--ink);box-shadow:0 20px 60px rgba(0,0,0,.35)}
+dialog#info::backdrop{background:rgba(7,15,38,.55)}
+.ih{background:var(--band);color:#fff;padding:16px 20px;display:flex;justify-content:space-between;gap:16px;align-items:flex-start}
+.ih h2{font:500 20px "Red Hat Mono",monospace;margin:0;overflow-wrap:anywhere;letter-spacing:0}
+.ih p{margin:4px 0 0;color:#c9d3ee;font-size:14px}
+.ih .kind{display:inline-block;background:var(--acc);color:#fff;border-radius:4px;padding:1px 7px;font-size:12px;font-weight:600;margin-left:6px;vertical-align:1px}
+.ih button{flex:none;background:none;border:1px solid rgba(255,255,255,.4);color:#fff;border-radius:8px;min-width:36px;min-height:36px;font-size:18px;cursor:pointer}
+.ib2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:0 24px;padding:16px 20px 18px}
+.ib2 h3{font:600 14px "Red Hat Display",sans-serif;margin:12px 0 4px}
+.ib2 h3:first-child{margin-top:0}
+.ib2 p{margin:0 0 6px;font-size:14px;line-height:1.5}
+.ib2 code{font:500 13px "Red Hat Mono",monospace}
+.ib2 .doc{color:var(--mute);font-style:italic}
+.facts{margin:0;padding:0;list-style:none;font-size:13.5px}
+.facts li{padding:3px 0;border-bottom:1px solid var(--line)}
+.uc{margin-bottom:10px}
+.uc b{display:block;font-size:14px;font-weight:600}
+.uc pre{margin:4px 0 0;background:var(--panel);border-radius:6px;padding:7px 9px;font:13px/1.45 "Red Hat Mono",monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+.ifoot{padding:0 20px 16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:13px;color:var(--mute)}
+.ifoot button{font:600 14px "Red Hat Text",sans-serif;border:0;background:var(--acc);color:#fff;border-radius:8px;padding:8px 14px;min-height:38px;cursor:pointer}
+.cname{font:inherit;color:var(--link);background:none;border:0;padding:0;cursor:pointer;text-align:left;text-decoration:underline dotted;text-underline-offset:3px;overflow-wrap:anywhere}
+.cname:hover{text-decoration-style:solid}
+.cwrap{display:flex;gap:8px;align-items:flex-start}
+.cwrap .ib{width:26px;min-height:26px;font-size:13px}
+.glab{display:block;font:12.5px "Red Hat Text",sans-serif;color:var(--mute)}
+.uc .how{margin:4px 0 0;font-size:13px;color:var(--mute);line-height:1.45}
+.itabs{display:flex;gap:4px;padding:12px 20px 0;border-bottom:1px solid var(--line)}
+.itabs button{font:600 14px "Red Hat Display",sans-serif;background:none;border:0;border-bottom:3px solid transparent;padding:8px 12px;color:var(--mute);cursor:pointer;min-height:40px}
+.itabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--acc)}
+.itabs button:disabled{opacity:.4;cursor:default}
+.learn{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 20px;padding:16px 20px 18px}
+.lc b{display:block;font:600 15px "Red Hat Display",sans-serif;margin-bottom:3px}
+.lc p{margin:0 0 3px;font-size:14px;line-height:1.5}
+.lc small{font-size:12.5px;color:var(--mute)}
+.learn[hidden],.ib2[hidden]{display:none}
+@media(max-width:700px){.ib2,.learn{grid-template-columns:minmax(0,1fr)}}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th{text-align:left;font:600 13px "Red Hat Text",sans-serif;color:var(--mute);border-bottom:1.5px solid var(--ink);padding:6px 10px 6px 0}
+td{border-bottom:1px solid var(--line);padding:6px 10px 6px 0;vertical-align:top}
+td.m{font-family:"Red Hat Mono",monospace;font-size:13px;overflow-wrap:anywhere}
+.tag{display:inline-block;font:500 12px "Red Hat Text",sans-serif;border-radius:4px;padding:1px 6px;margin-right:4px}
+.tag.pk{background:var(--acc);color:#fff}
+.tag.fk{background:var(--link);color:var(--bg)}
+.tag.pm{border:1px dashed var(--mute);color:var(--mute)}
+td button.lnk{font:inherit;color:var(--link);background:none;border:0;padding:0;cursor:pointer;text-decoration:underline}
+#cols h3 code{font:500 15px "Red Hat Mono",monospace;color:var(--acc)}
+.note{font-size:14px;color:var(--mute);max-width:80ch;margin-top:28px;border-top:1px solid var(--line);padding-top:14px}
+@media(max-width:820px){.map{grid-template-columns:minmax(0,1fr);gap:16px}.side.l,.side.r{padding:0}.side.l .cw::after,.side.r .cw::before{display:none}.core{order:-1}.secs button{padding:10px 12px;font-size:15px}}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 6px 6px 0}}
+</style>
+</head>
+<body>
+
+<header class="pad">
+  <div class="wrap">
+    <h1>GLPI menu schema</h1>
+    <p>GLPI<span id="ver"></span>'s own main menu, taken from <code>Html::getMenuInfos()</code>, with GLPI's Assistance section split into Tickets, Problems, Changes, Recurrent and Services, and Service levels moved from Setup to Services. Pick an entry to see the tables behind it: the main table, the tables that are part of it, and the tables it refers to. Links follow GLPI's naming rule, since GLPI declares no foreign keys.</p>
+    <p id="built" style="margin-top:-12px"></p>
+    <nav class="secs" id="secs" role="tablist" aria-label="Menu sections"></nav>
+  </div>
+</header>
+
+<main class="pad">
+  <div class="wrap">
+    <nav class="entries" id="entries" aria-label="Menu entries"></nav>
+    <section id="view" aria-live="polite"><p class="sub">Loading…</p></section>
+  </div>
+</main>
+
+<dialog id="info" aria-labelledby="info-title"></dialog>
+
+<script>
+{
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const $ = id => document.getElementById(id);
+let M = [], byName = new Map(), incoming = new Map(), polyTables = [], ATT = {}, INFO = {}, LABELS = {}, ACCEPTS = new Map();
+// Assets are shown under the two roots of this GLPI's location tree, each
+// split like its children. GLPI keeps the location as locations_id on every
+// asset row, so the tables are the same under both; the grouping of asset
+// types into Compute, Software and Network is this page's, not GLPI's.
+const PLACES = [["local", "Local"], ["cloud", "Cloud"]];
+const ASSET_GROUPS = [
+  ["Compute", ["Computer", "Monitor", "Peripheral", "Printer", "Phone", "Rack", "Enclosure", "PDU", "CartridgeItem", "ConsumableItem"]],
+  ["Software", ["Software"]],
+  ["Network", ["NetworkEquipment", "PassiveDCEquipment", "Cable", "Unmanaged"]],
+];
+let place = "local", crumb = "";
+let sec = null, ent = null, focus = "", expanded = {l: false, r: false, a: false};
+const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+const short = t => t.replace(/^glpi_/, "");
+
+function boot([menu, schema, attach, info, labels]) {
+  M = menu; ATT = attach; INFO = info || {}; LABELS = labels || {};
+  Object.entries(ATT).forEach(([cls, rows]) => rows.forEach(([t, lst]) => { if (!ACCEPTS.has(t)) ACCEPTS.set(t, new Map()); const m = ACCEPTS.get(t); if (!m.has(lst)) m.set(lst, []); m.get(lst).push(cls); }));
+  schema.forEach(t => { byName.set(t.t, t); incoming.set(t.t, []); });
+  schema.forEach(t => t.o.forEach(([col, tgt]) => incoming.get(tgt).push([t.t, col])));
+  polyTables = schema.filter(t => t.p.length).map(t => t.t);
+  $("secs").innerHTML = M.map(s => `<button role="tab" data-s="${esc(s.key)}" aria-selected="false">${esc(s.title)}<small>${s.items.length}</small></button>`).join("");
+  $("secs").addEventListener("click", e => { const b = e.target.closest("button"); if (b) location.hash = slug(b.dataset.s); });
+  route();
+}
+
+function route() {
+  const h = location.hash.slice(1);
+  const parts = h.split("--");
+  sec = M.find(s => slug(s.key) === parts[0]) || M[0];
+  let ek = parts[1];
+  if (sec.key === "assets") {
+    if (PLACES.some(([k]) => k === parts[1])) { place = parts[1]; ek = parts[2]; } else { place = "local"; }
+  }
+  ent = sec.items.find(i => slug(i.cls) === ek) || sec.items[0];
+  crumb = "";
+  focus = ent.tables[0] || "";
+  expanded = {l: false, r: false, a: false};
+  document.querySelectorAll("#secs button").forEach(b => b.setAttribute("aria-selected", String(b.dataset.s === sec.key)));
+  const btn = (i, href) => `<a href="${href}" class="${i === ent ? "on" : ""} ${i.tables.length ? "" : "nt"}" title="${esc(i.tables.join(", ") || "no table of its own")}">${esc(i.name)}</a>`;
+  if (sec.key === "assets") {
+    const base = `#${slug(sec.key)}--${place}`;
+    const placed = new Set(ASSET_GROUPS.flatMap(g => g[1]));
+    const groups = ASSET_GROUPS.map(([g, cls]) => [g, cls.map(c => sec.items.find(i => i.cls === c)).filter(Boolean)]);
+    const other = sec.items.filter(i => !placed.has(i.cls));
+    if (other.length) groups.push(["Other", other]);
+    const pname = PLACES.find(([k]) => k === place)[1];
+    const g = groups.find(([, items]) => items.includes(ent));
+    crumb = g ? `${pname} \u203a ${g[0]}` : pname;
+    $("entries").className = "entries grouped";
+    $("entries").innerHTML =
+      `<div class="places" role="tablist" aria-label="Location">${PLACES.map(([k, n]) => `<a role="tab" aria-selected="${k === place}" class="${k === place ? "on" : ""}" href="#${slug(sec.key)}--${k}${ent ? "--" + slug(ent.cls) : ""}">${n}</a>`).join("")}</div>
+      <p class="placehint">The two roots of this GLPI's location tree, each with Compute, Software and Network. An asset's location is its <code>locations_id</code>, so the tables are the same under both.</p>
+      <div class="grps">${groups.filter(([, items]) => items.length).map(([gn, items]) => `<div class="grp"><h4>${esc(gn)}</h4><div>${items.map(i => btn(i, `${base}--${slug(i.cls)}`)).join("")}</div></div>`).join("")}</div>`;
+  } else {
+    $("entries").className = "entries";
+    $("entries").innerHTML = sec.items.map(i => btn(i, `#${slug(sec.key)}--${slug(i.cls)}`)).join("");
+  }
+  render();
+}
+
+// Tables whose name carries the main table's stem are parts of it (glpi_tickettasks, glpi_tickets_users);
+// everything else that points at it only refers to it (glpi_documents.tickets_id).
+function stemOf(t) { return short(t).replace(/ies$/, "y").replace(/(ch|sh|ss|x)es$/, "$1").replace(/s$/, ""); }
+
+function groupIncoming(mains) {
+  const parts = new Map(), refs = new Map();
+  const stems = mains.map(stemOf);
+  mains.forEach(m => incoming.get(m).forEach(([src, col]) => {
+    if (mains.includes(src)) return;
+    const isPart = stems.some(st => short(src).split("_").some(seg => seg.startsWith(st)));
+    const bucket = isPart ? parts : refs;
+    if (!bucket.has(src)) bucket.set(src, []);
+    bucket.get(src).push(col);
+  }));
+  return [parts, refs];
+}
+
+function outgoing(mains) {
+  const out = new Map();
+  mains.forEach(m => byName.get(m).o.forEach(([col, tgt]) => {
+    if (mains.includes(tgt)) return;
+    if (!out.has(tgt)) out.set(tgt, []);
+    out.get(tgt).push(col);
+  }));
+  return out;
+}
+
+const ibtn = t => `<button class="ib" data-info="${esc(t)}" aria-label="What is ${esc(t)}?" title="What is this table?">i</button>`;
+const chip = (t, small) => `<span class="cw"><button class="chip ${t === focus ? "sel" : ""}" data-t="${esc(t)}"><b>${esc(short(t))}</b><small>${esc(small)}</small></button>${ibtn(t)}</span>`;
+function chipList(map, side, limit) {
+  const rows = [...map.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  if (!rows.length) return `<div class="none">none</div>`;
+  const show = expanded[side] ? rows : rows.slice(0, limit);
+  return show.map(([t, cols]) => chip(t, cols.join(", "))).join("") +
+    (rows.length > limit ? `<button class="more" data-x="${side}">${expanded[side] ? "Show fewer" : `Show all ${rows.length}`}</button>` : "");
+}
+
+function render() {
+  const mains = ent.tables;
+  let html = `${crumb ? `<p class="crumb">${esc(crumb)}</p>` : ""}<h2>${esc(ent.name)}</h2>`;
+  if (ent.group) {
+    html += `<p class="sub">${esc(ent.note)} Pick one to see its columns.</p><div class="grid">${mains.map(t => chip(t, byName.get(t).c.length + " cols")).join("")}</div>`;
+  } else if (!mains.length) {
+    html += `<p class="sub">${esc(ent.note || "No table of its own.")}</p>`;
+    if (ent.sub.length) html += `<div class="grid">${ent.sub.map(t => chip(t, "also in this menu")).join("")}</div>`;
+  } else {
+    const [parts, refs] = groupIncoming(mains);
+    const out = outgoing(mains);
+    ent.sub.forEach(t => { if (!parts.has(t) && !out.has(t)) parts.set(t, ["in this menu"]); });
+    const att = new Map();
+    (ATT[ent.cls] || []).forEach(([t, lst]) => { if (!parts.has(t)) { if (!att.has(t)) att.set(t, []); att.get(t).push(lst); } });
+    html += `<p class="sub">${ent.note ? esc(ent.note) + " " : ""}${mains.length > 1 ? `${mains.length} tables` : `Main table <code>${esc(mains[0])}</code>`}, ${parts.size} table${parts.size === 1 ? "" : "s"} that are part of it, ${att.size} attached by itemtype, ${out.size} it refers to${refs.size ? `, and ${refs.size} other tables that refer to it` : ""}.</p>
+    <div class="map">
+      <div class="side l"><h3>Part of ${esc(ent.name)} (${parts.size})</h3><p class="hint">Named after it and pointing at it</p>${chipList(parts, "l", 14)}${att.size ? `<h3 style="margin-top:14px">Attached by itemtype (${att.size})</h3><p class="hint">Rows with <code>itemtype = '${esc(ent.cls)}'</code>, as GLPI's type lists allow</p>${chipList(att, "a", 14)}` : ""}</div>
+      <div class="core">${mains.map(m => `<div class="mtw"><button class="mt ${m === focus ? "sel" : ""}" data-t="${esc(m)}"><b>${esc(m)}</b><span>${byName.get(m).c.length} columns. Holds ${keyCols(m)}</span></button>${ibtn(m)}</div>`).join("")}</div>
+      <div class="side r"><h3>Refers to (${out.size})</h3><p class="hint">Lists and records it picks from</p>${chipList(out, "r", 14)}</div>
+    </div>
+    ${refs.size ? `<div class="blk"><h3>Other tables that refer to it (${refs.size})</h3><details><summary>Show them</summary><div class="poly">${[...refs.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([t, c]) => chip(t, c.join(", "))).join("")}</div></details></div>` : ""}
+    <div class="blk"><h3>Tables that can attach to any item (${polyTables.length})</h3><p class="sub" style="margin:0">These use an <code>itemtype</code> + <code>items_id</code> pair, so the schema cannot say which item types they hold; that is decided in GLPI's PHP. Logs, documents, financial info and notes are among them.</p><details><summary>Show them</summary><div class="poly">${polyTables.map(t => chip(t, "")).join("")}</div></details></div>`;
+  }
+  html += `<div class="blk" id="cols">${focus ? colsTable(focus) : ""}</div>
+    <p class="note">"Part of" is a heuristic: a table pointing at the main table whose name contains the main table's name. "Attached by itemtype" comes from the type lists in GLPI's <code>src/autoload/CFG_GLPI.php</code> (for example <code>disk_types</code> → <code>glpi_items_disks</code>); each chip names the list. Everything else is read from the live database's catalogue and GLPI's own source; regenerate it from the Schema map tile on glpi-inv's DB page.</p>`;
+  $("view").innerHTML = html;
+}
+
+function keyCols(m) {
+  const cs = byName.get(m).c.map(c => c[0]).filter(c => ["name", "status", "date", "serial", "content", "is_deleted"].includes(c));
+  return cs.length ? cs.map(c => `<i>${esc(c)}</i>`).join(", ") + " and more" : "its own records";
+}
+
+function colsTable(name) {
+  const t = byName.get(name);
+  const fk = new Map(t.o), pm = new Map(t.p);
+  const pk = new Set((t.i.find(i => i[0] === "PRIMARY") || [0, 0, []])[2]);
+  const rows = t.c.map(([c, ty, nul, def]) => {
+    let k = "";
+    if (pk.has(c)) k += `<span class="tag pk">PK</span>`;
+    if (fk.has(c)) k += `<span class="tag fk">→</span><button class="lnk" data-t="${esc(fk.get(c))}">${esc(fk.get(c))}</button>`;
+    if (pm.has(c)) k += `<span class="tag pm">any table</span>named by ${esc(pm.get(c))}`;
+    const lab = (LABELS[name] || {})[c];
+    return `<tr><td class="m"><span class="cwrap"><button class="ib" data-col="${esc(name)}|${esc(c)}" aria-label="What is ${esc(name)}.${esc(c)}?" title="What is this column?">i</button><span><button class="cname" data-col="${esc(name)}|${esc(c)}">${esc(c)}</button>${lab ? `<small class="glab">${esc(lab.label)}</small>` : ""}</span></span></td><td class="m">${esc(ty)}</td><td>${nul ? "yes" : "no"}</td><td class="m">${def === null ? "" : esc(def)}</td><td>${k}</td></tr>`;
+  }).join("");
+  return `<div class="colhead"><h3>Columns of <code>${esc(name)}</code></h3><button class="ib" data-info="${esc(name)}">What is this table?</button></div><div class="scroll"><table><thead><tr><th>Column</th><th>Type</th><th>Null</th><th>Default</th><th>Key</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+
+$("view").addEventListener("click", e => {
+  const ib = e.target.closest("[data-info]");
+  if (ib) { openInfo(ib.dataset.info); return; }
+  const cb = e.target.closest("[data-col]");
+  if (cb) { const [ct, cc] = cb.dataset.col.split("|"); openColInfo(ct, cc); return; }
+  const x = e.target.closest("[data-x]");
+  if (x) { expanded[x.dataset.x] = !expanded[x.dataset.x]; render(); return; }
+  const b = e.target.closest("[data-t]");
+  if (!b || !byName.has(b.dataset.t)) return;
+  focus = b.dataset.t;
+  render();
+  $("cols").scrollIntoView({behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start"});
+});
+window.addEventListener("hashchange", route);
+
+// ---------------------------------------------------------------- table info
+// Everything in the modal is derived: GLPI's class for the table, what kind of
+// record that class is (from its ancestors), what it links to in the schema,
+// and which item-type lists accept it. The SQL is generated from the table's
+// real columns, so every query runs as written - read-only, and like any
+// direct read it sees every entity, not just the ones a GLPI profile allows.
+const KIND_LABEL = {"item": "main item", "dropdown": "dropdown", "tree dropdown": "tree dropdown", "component model": "component model",
+  "installed component": "installed component", "relation": "relation", "child": "child", "ITIL object": "ITIL object",
+  "ITIL task": "ITIL task", "ITIL actor": "ITIL actor", "no class": "no class", "other": "other"};
+const sideName = it => it === "itemtype" ? "any item (named by itemtype + items_id)" : it;
+const hasCol = (t, c) => byName.get(t).c.some(x => x[0] === c);
+function menuPlaces(t) {
+  const out = [];
+  M.forEach(s => s.items.forEach(i => { if (i.tables.includes(t)) out.push(`${s.title} › ${i.name}`); else if ((i.sub || []).includes(t)) out.push(`${s.title} › ${i.name} (sub-page)`); }));
+  return out;
+}
+function whatItIs(t, inf) {
+  const nm = inf.name || inf.cls || short(t);
+  const inc = incoming.get(t) || [];
+  const users = new Set(inc.map(([src]) => src)).size;
+  switch (inf.kind) {
+    case "item": return `One row per ${esc(nm.toLowerCase())}: a main GLPI item type with its own list and form.`;
+    case "dropdown": case "tree dropdown":
+      return `A ${inf.kind === "tree dropdown" ? "tree-shaped " : ""}dropdown list: the values GLPI offers for <i>${esc(nm)}</i>. ${users} other table${users === 1 ? "" : "s"} store a chosen value as its id${inf.kind === "tree dropdown" ? "; rows nest through their own parent column, and <code>completename</code> holds the full path" : ""}.`;
+    case "component model": {
+      const inst = inc.map(([src]) => src).find(src => (INFO[src] || {}).kind === "installed component");
+      return `A catalogue of ${esc(nm.toLowerCase())} models. Each model is described once here; every one actually fitted in an item is a row in ${inst ? `<code>${esc(inst)}</code>` : "its installed-component table"}.`;
+    }
+    case "installed component": return `One row per component fitted in an item: the item is named by <code>itemtype</code> + <code>items_id</code>, and the model by its link to <code>${esc(byName.get(t).o.map(o => o[1]).find(x => (INFO[x] || {}).kind === "component model") || "the model table")}</code>. Serial numbers and per-unit details live here, not on the model.`;
+    case "relation": return `Links ${esc(sideName(inf.itemtype_1 || "?"))} to ${esc(sideName(inf.itemtype_2 || "?"))}: one row per linked pair${byName.get(t).c.length > 5 ? ", plus details about the link itself" : ""}.`;
+    case "child": return `Each row belongs to ${inf.itemtype ? esc(sideName(inf.itemtype)) : "one parent item"}${inf.itemtype === "itemtype" ? "" : ""}; it has no life of its own outside that parent.`;
+    case "ITIL object": return `GLPI's ${esc(nm.toLowerCase())}: an ITIL object with actors, tasks, followups, solutions and validations in tables around it.`;
+    case "ITIL task": return `Tasks on ${esc(byName.get(t).o.map(o => o[1]).find(x => (INFO[x] || {}).kind === "ITIL object") || "an ITIL object")}: planned or done work, with time spent and who did it.`;
+    case "ITIL actor": return `Who is involved in each ${esc(inf.itemtype_1 || "ITIL object")}: one row per ${esc((inf.itemtype_2 || "actor").toLowerCase())} and role. <code>type</code> is the role: 1 requester, 2 assigned, 3 observer (CommonITILActor).`;
+    case "no class": return `No GLPI class owns this table. GLPI's code reaches it by name in ${inf.file.split(", ").map(f => `<code>${esc(f)}</code>`).join(", ")}.`;
+    default: return `A GLPI table${inf.cls ? ` owned by <code>${esc(inf.cls)}</code>` : ""}.`;
+  }
+}
+function useCases(t, inf) {
+  const tb = byName.get(t), cases = [];
+  const live = hasCol(t, "is_deleted") ? " WHERE is_deleted = 0" : "";
+  const label = ["name", "completename", "serial", "content"].find(c => hasCol(t, c));
+  const nameOf = x => ["completename", "name"].find(c => hasCol(x, c));
+  if (tb.p.length) {
+    const [col, typeCol] = tb.p[0];
+    const acc = ACCEPTS.get(t); const it = acc ? [...acc.values()][0][0] : "Computer";
+    cases.push([`Everything recorded for one ${it.toLowerCase()}`, `SELECT * FROM ${t}\nWHERE ${typeCol} = '${it}' AND ${col} = 1;`, `Both halves of the pointer together: ${typeCol} says which kind of item, ${col} which one of them. Either alone matches rows of many different items. Replace 1 with a real id.`]);
+  }
+  const outs = tb.o.filter(([c, x]) => x !== "glpi_entities");
+  if (inf.kind === "ITIL actor" && hasCol(t, "type") && outs.length >= 2) {
+    // The parent ITIL object's link first, then the actor's own table.
+    const parent = outs.find(([, x]) => (INFO[x] || {}).kind === "ITIL object") || outs[0];
+    const actor = outs.find(o => o !== parent && nameOf(o[1])) || outs.find(o => o !== parent);
+    const an = nameOf(actor[1]);
+    cases.push([`Requesters of one ${short(parent[1]).replace(/s$/, "")}`, `SELECT a.${actor[0]}${an ? `, b.${an}` : ""}\nFROM ${t} a${an ? ` JOIN ${actor[1]} b ON b.id = a.${actor[0]}` : ""}\nWHERE a.${parent[0]} = 1 AND a.type = 1;`, `type = 1 picks requesters; 2 gives the assigned, 3 the observers. The JOIN turns the stored id into a readable name.`]);
+  }
+  const plain = ([c, x]) => c === `${short(x)}_id`;
+  const dd = ([, x]) => ["dropdown", "tree dropdown"].includes((INFO[x] || {}).kind);
+  const named = outs.filter(([, x]) => nameOf(x)).sort((a, b) => (plain(b) && dd(b)) - (plain(a) && dd(a)) || plain(b) - plain(a));
+  if (named.length) {
+    const [c, x] = named[0];
+    const what = x === t ? "parent" : short(x).replace(/ies$/, "y").replace(/s$/, "");
+    cases.push([`Show each row with its ${what}`, `SELECT a.id${label ? `, a.${label}` : ""}, b.${nameOf(x)} AS \`${x === t ? "parent" : short(x)}\`\nFROM ${t} a LEFT JOIN ${x} b ON b.id = a.${c}${live.replace("is_deleted", "a.is_deleted")}\nLIMIT 50;`, `The table stores only the id (${c}); the JOIN looks the name up in ${x}. LEFT JOIN keeps rows that have no ${what} - GLPI stores "none" as 0, not NULL, so those rows show an empty name.${live ? " is_deleted = 0 leaves out what is in the trash, as GLPI's own lists do." : ""}`]);
+  }
+  const parentCls = inf.kind === "child" ? inf.itemtype : ["relation", "ITIL actor"].includes(inf.kind) ? inf.itemtype_1 : null;
+  const parentLink = inf.kind === "ITIL task"
+    ? outs.find(([, x]) => (INFO[x] || {}).kind === "ITIL object")
+    : parentCls && parentCls !== "itemtype" ? outs.find(([, x]) => (INFO[x] || {}).cls === parentCls) : null;
+  if (parentLink && cases.length < 3) {
+    const [c, x] = parentLink;
+    cases.push([`All rows of one ${short(x).replace(/ies$/, "y").replace(/s$/, "")}`, `SELECT * FROM ${t}\nWHERE ${c} = 1;`, `${c} is the parent's id, so filtering on it gives every row that belongs to that one record. Replace 1 with a real id.`]);
+  }
+  const inc = (incoming.get(t) || []).filter(([src]) => src !== t);
+  if (inc.length) {
+    const st = stemOf(t);
+    const pref = ["glpi_computers", "glpi_tickets"].map(x => inc.find(([src]) => src === x)).find(Boolean)
+      || inc.find(([src, c]) => c === `${short(t)}_id` && short(src).startsWith(st))
+      || inc.find(([src, c]) => c === `${short(t)}_id` && short(src).split("_").some(seg => seg.startsWith(st)))
+      || inc.find(([src]) => (INFO[src] || {}).kind === "item" || (INFO[src] || {}).kind === "ITIL object") || inc[0];
+    const [src, c] = pref;
+    cases.push([`How many ${short(src)} per ${st}`, `SELECT ${c}, COUNT(*) AS n\nFROM ${src}\nGROUP BY ${c} ORDER BY n DESC;`, `Counts ${short(src)} per ${c} value, most-used first. A row with ${c} = 0 counts the ${short(src)} that have none set.`]);
+  }
+  if (hasCol(t, "entities_id") && cases.length < 3) {
+    cases.push(["How many per entity", `SELECT e.completename, COUNT(*) AS n\nFROM ${t} a JOIN glpi_entities e ON e.id = a.entities_id${live.replace("is_deleted", "a.is_deleted")}\nGROUP BY e.completename;`, `entities_id says which entity owns each row; completename is the entity's full path, e.g. "Root entity > Branch". This counts every entity, whatever a GLPI profile could see.`]);
+  }
+  const order = ["date_mod", "id"].find(c => hasCol(t, c));
+  if (cases.length < 3) cases.push([order ? "Latest rows" : "Some rows", `SELECT * FROM ${t}${live}\n${order ? `ORDER BY ${order} DESC ` : ""}LIMIT 20;`, order === "date_mod" ? "date_mod is set whenever GLPI saves a row, so this shows the most recently changed first." : order ? "ids only grow, so the highest id is the newest row." : "This table has no id column, so there is no natural order."]);
+  return cases.slice(0, 3);
+}
+// Each ITIL type's getAllStatusArray(), GLPI 12.0.1.
+const ST = {
+  glpi_tickets: "1 new, 10 approval, 2 processing (assigned), 3 processing (planned), 4 pending, 5 solved, 6 closed",
+  glpi_problems: "1 new, 7 accepted, 2 processing (assigned), 3 processing (planned), 4 pending, 5 solved, 8 under observation, 6 closed",
+  glpi_changes: "1 new, 9 evaluation, 10 approval, 7 accepted, 4 pending, 11 testing, 12 qualification, 5 applied, 8 review, 6 closed, 14 cancelled, 13 refused",
+};
+function concepts(t, inf) {
+  const tb = byName.get(t), out = [];
+  const c = (title, text, src) => out.push([title, text, src]);
+  const o = tb.o.find(([col, x]) => x !== t);
+  c("Links are a naming rule, not a constraint",
+    `GLPI declares no foreign keys. A column such as <code>${esc(o ? o[0] : "locations_id")}</code> points at <code>${esc(o ? o[1] : "glpi_locations")}.id</code> only because of its name. Nothing in the database stops an id that leads nowhere; GLPI's PHP keeps them consistent, and "no link" is stored as 0.`,
+    "DbUtils::getTableNameForForeignKeyField");
+  if (tb.p.length) {
+    const [col, typeCol] = tb.p[0];
+    c("One column, many possible tables",
+      `<code>${esc(typeCol)}</code> holds a class name such as <code>Computer</code> and <code>${esc(col)}</code> an id in that class's table. This is how one table attaches to many kinds of item, and why no line can be drawn to a single table.`,
+      "CommonDBChild / CommonDBRelation $itemtype");
+  }
+  if (hasCol(t, "entities_id")) c("Entities",
+    `Every row belongs to one entity (<code>entities_id</code>): GLPI's way of separating sites or customers.${hasCol(t, "is_recursive") ? " With <code>is_recursive = 1</code> a row in a parent entity is also visible in all its child entities." : ""} GLPI filters by the entities your profile allows; direct SQL does not.`,
+    "DbUtils::getEntitiesRestrictRequest");
+  if (hasCol(t, "is_deleted")) c("Trash before purge",
+    "Deleting in GLPI only sets <code>is_deleted = 1</code> and the row moves to the trash; purging removes it for good. Add <code>is_deleted = 0</code> to see what GLPI's lists show.",
+    "CommonDBTM::delete($force)");
+  if (hasCol(t, "is_template")) c("Templates live in the same table",
+    "Rows with <code>is_template = 1</code> are templates for new records, named by <code>template_name</code>. Leave them out with <code>is_template = 0</code> when counting real ones.",
+    "CommonDBTM::maybeTemplate");
+  if (hasCol(t, "is_dynamic")) c("Filled by inventory",
+    "<code>is_dynamic = 1</code> marks rows created or updated by an inventory agent rather than typed in. Fields an admin wants inventory to leave alone are recorded in <code>glpi_lockedfields</code> (“Locked fields for inventory”).",
+    "Glpi/Inventory/Asset, Lockedfield");
+  switch (inf.kind) {
+    case "tree dropdown": c("A tree in a flat table",
+      "Each row points at its parent through a column named after its own table. GLPI stores the full path in <code>completename</code>, the depth in <code>level</code>, and caches the ancestors and children (<code>ancestors_cache</code>, <code>sons_cache</code>), so a query rarely needs to walk the tree.",
+      "CommonTreeDropdown"); break;
+    case "dropdown": c("Dropdowns are shared lists",
+      "Other tables store the chosen value's <b>id</b>, not its text, so renaming a value here changes it everywhere at once. They are edited under Setup › Dropdowns.",
+      "CommonDropdown"); break;
+    case "component model": case "installed component": c("Model and instance",
+      "A component is stored twice over: once as a <b>model</b> in a catalogue table (e.g. <code>glpi_devicememories</code>) and once per <b>fitted unit</b> in an <code>glpi_items_device…</code> table, which holds the serial and which item it sits in.",
+      "CommonDevice / Item_Devices"); break;
+    case "relation": c("Many-to-many",
+      "A relation table holds one row per linked pair, so either side can have any number of the other. The row can carry details about the link itself.",
+      "CommonDBRelation"); break;
+    case "child": c("Belongs to a parent",
+      "A child row only means something next to its parent record: it carries the parent's id (or itemtype + items_id) and is read together with it.",
+      "CommonDBChild"); break;
+    case "ITIL object": {
+      c("Status is a number",
+        `<code>status</code> holds a number, not text${ST[t] ? `. For this type: ${ST[t]}` : ""}. Each ITIL type has its own set, so the same number can mean different things in tickets and changes.`,
+        `${inf.cls || "CommonITILObject"}::getAllStatusArray`);
+      break;
+    }
+    case "ITIL actor": c("Actors and roles",
+      "Requester, assigned and observer are not columns of the ticket: each is a row here, with <code>type</code> 1, 2 or 3. A ticket can have any number of each.",
+      "CommonITILActor"); break;
+  }
+  return out;
+}
+function openInfo(t) {
+  const tb = byName.get(t); if (!tb) return;
+  const plugin = t.startsWith("glpi_plugin_") ? t.split("_")[2] : "";
+  const inf = INFO[t] || {kind: plugin ? "plugin" : "other", cls: "", file: ""};
+  const inc = incoming.get(t) || [];
+  const places = menuPlaces(t);
+  const acc = ACCEPTS.get(t);
+  const flags = [
+    hasCol(t, "entities_id") ? "belongs to an entity" + (hasCol(t, "is_recursive") ? " (optionally recursive)" : "") : "",
+    hasCol(t, "is_deleted") ? "has a trash (is_deleted)" : "",
+    hasCol(t, "is_template") ? "can hold templates (is_template)" : "",
+    hasCol(t, "is_dynamic") ? "rows can come from inventory (is_dynamic)" : "",
+    hasCol(t, "date_mod") ? "tracks last change (date_mod)" : "",
+  ].filter(Boolean);
+  const what = plugin
+    ? `Belongs to the <b>${esc(plugin)}</b> plugin. Its code is not part of GLPI's core source, so this page can show its structure but not its purpose.`
+    : whatItIs(t, inf);
+  const doc = inf.doc && !/[$@]|->|::/.test(inf.doc) ? `<p class="doc">GLPI's source says: “${esc(inf.doc.length > 220 ? inf.doc.slice(0, 217) + "…" : inf.doc)}”</p>` : "";
+  const facts = [
+    inf.cls ? `Class <code>${esc(inf.cls)}</code> in <code>${esc(inf.file)}</code>` : "",
+    places.length ? `In GLPI's menu: ${places.map(esc).join("; ")}` : "",
+    `${tb.c.length} columns; points at ${tb.o.length} table${tb.o.length === 1 ? "" : "s"}; ${inc.length} column${inc.length === 1 ? " elsewhere points" : "s elsewhere point"} here`,
+    flags.length ? flags.join(", ") : "",
+    acc ? `Accepts rows for: ${[...acc.entries()].map(([l, c]) => `${c.map(esc).join(", ")} <small>(${esc(l)})</small>`).join("; ")}` : "",
+  ].filter(Boolean);
+  const uc = useCases(t, inf).map(([h, q, how]) => `<div class="uc"><b>${esc(h)}</b><pre>${esc(q)}</pre>${how ? `<p class="how">${esc(how)}</p>` : ""}</div>`).join("");
+  const learn = plugin ? [] : concepts(t, inf);
+  const d = $("info");
+  d.innerHTML = `<div class="ih"><div><h2 id="info-title">${esc(t)}</h2><p>${esc(inf.name || inf.cls || (plugin ? plugin + " plugin" : ""))}<span class="kind">${esc(plugin ? "plugin" : KIND_LABEL[inf.kind] || inf.kind)}</span></p></div><button data-close aria-label="Close">×</button></div>
+    <div class="itabs" role="tablist"><button role="tab" aria-selected="true" data-tab="ov">This table</button><button role="tab" aria-selected="false" data-tab="learn"${learn.length ? "" : " disabled"}>Learn (${learn.length})</button></div>
+    <div class="ib2" data-pane="ov"><div><h3>What it is</h3><p>${what}</p>${doc}<h3>Facts</h3><ul class="facts">${facts.map(f => `<li>${f}</li>`).join("")}</ul></div>
+    <div><h3>Use cases</h3>${uc}</div></div>
+    <div class="learn" data-pane="learn" hidden>${learn.map(([h, txt, src]) => `<div class="lc"><b>${esc(h)}</b><p>${txt}</p><small>In GLPI's source: ${esc(src)}</small></div>`).join("")}</div>
+    <div class="ifoot"><button data-cols="${esc(t)}">Show its columns</button><span>Read-only queries. Direct SQL sees every entity, not only those a GLPI profile allows.</span></div>`;
+  if (!d.open) d.showModal();
+}
+// --------------------------------------------------------------- column info
+// Same rules as the table modal: everything is derived - GLPI's own label and
+// search option for the column (parsed from rawSearchOptions), its type, keys
+// and links in the schema, and GLPI's naming conventions. Every query below
+// is generated from the real column and has been run against this schema.
+const TYPE_KIND = ty => {
+  const b = ty.toLowerCase();
+  if (/^(tinyint)/.test(b)) return "flag?";
+  if (/^(datetime|timestamp)/.test(b)) return "datetime";
+  if (/^date\b/.test(b)) return "date";
+  if (/^(time)\b/.test(b)) return "time";
+  if (/^(varchar|char)/.test(b)) return "string";
+  if (/text|blob/.test(b)) return "text";
+  if (/^(decimal|float|double)/.test(b)) return "decimal";
+  if (/int/.test(b)) return "integer";
+  return "other";
+};
+const FLAG_PREFIX = /^(is|use|can|has|do|allow|show|send|auto|enable|need|keep)_/;
+function colFacts(t, col) {
+  const tb = byName.get(t), c = tb.c.find(x => x[0] === col);
+  const [, ty, nul, def] = c;
+  const lab = (LABELS[t] || {})[col];
+  const fk = (tb.o.find(o => o[0] === col) || [])[1];
+  const poly = tb.p.find(p => p[0] === col);
+  const polyType = tb.p.find(p => p[1] === col);
+  const idx = tb.i.filter(i => i[2].includes(col));
+  const pk = idx.some(i => i[0] === "PRIMARY");
+  const kind = TYPE_KIND(ty);
+  const flag = kind === "flag?" && (FLAG_PREFIX.test(col) || (lab && lab.datatype === "bool"));
+  return {tb, ty, nul, def, lab, fk, poly, polyType, idx, pk, kind: kind === "flag?" ? (flag ? "flag" : "integer") : kind};
+}
+function colWhat(t, col, f, inf) {
+  const g = f.lab ? `GLPI shows it as “${esc(f.lab.label)}”. ` : "";
+  const tn = (INFO[f.fk] || {}).name;
+  if (f.pk && col === "id") return `${g}The row's own number and the table's primary key: no two rows share it, and every link to this table elsewhere stores this value.`;
+  if (f.poly) return `${g}The id of the item this row belongs to. Which table that id is in depends on <code>${esc(f.poly[1])}</code> in the same row.`;
+  if (f.polyType) return `${g}The class name of the item this row belongs to, such as <code>Computer</code>; <code>${esc(f.polyType[0])}</code> then holds its id in that class's table (<code>glpi_computers</code>).`;
+  if (f.fk) {
+    const sfx = col.slice(col.indexOf("_id") + 3);
+    return `${g}A link to <code>${esc(f.fk)}</code>${tn ? ` (${esc(tn)})` : ""}: it stores that row's id, and 0 means none is set.${sfx ? ` The suffix <code>${esc(sfx)}</code> tells it apart from other links to the same table in this row.` : ""}`;
+  }
+  const fixed = {
+    entities_id: "The entity this row belongs to; GLPI only shows it to profiles that can see that entity.",
+    is_recursive: "1 makes this row visible in the child entities of its own entity as well; 0 keeps it to its own entity.",
+    is_deleted: "1 when the row is in GLPI's trash (deleted but not purged), 0 otherwise.",
+    is_template: "1 when this row is a template for creating new records rather than a real one.",
+    template_name: "The template's name; only meaningful on rows with is_template = 1.",
+    is_dynamic: "1 when an inventory agent created or last updated this row, 0 when it was entered by hand.",
+    date_mod: "When GLPI last saved this row.",
+    date_creation: "When the row was created.",
+    completename: "The full path of this entry in its tree, parent names joined with “ > ”, kept by GLPI so it need not be computed.",
+    level: "How deep this entry sits in its tree: 1 for a top-level entry.",
+    ancestors_cache: "GLPI's cached list of this entry's ancestors; it is cleared when the entry moves to another parent (CommonTreeDropdown).",
+    sons_cache: "GLPI's cached list of this entry's descendants.",
+    comment: "Free text the user typed as a comment.",
+    name: "The row's name as shown in GLPI's lists.",
+  };
+  if (fixed[col]) return g + fixed[col];
+  if (col === "status" && (INFO[t] || {}).kind === "ITIL object") return `${g}The life-cycle stage as a number${ST[t] ? `: ${ST[t]}` : ""}. Each ITIL type has its own set.`;
+  if (col === "type" && (INFO[t] || {}).kind === "ITIL actor") return `${g}The actor's role: 1 requester, 2 assigned, 3 observer.`;
+  const byKind = {
+    flag: "A yes/no flag: 1 means yes, 0 means no.",
+    datetime: "A date and time.", date: "A calendar date.", time: "A time of day.",
+    string: `Short text, at most ${(f.ty.match(/\((\d+)\)/) || [, "255"])[1]} characters.`,
+    text: "Longer free text.", decimal: "A number with decimals.", integer: "A whole number.", other: "A value of type " + f.ty + ".",
+  };
+  return g + byKind[f.kind];
+}
+function colUses(t, col, f) {
+  const out = [], q = (h, sql, how) => out.push([h, sql, how]);
+  // Backticks: some GLPI columns are MariaDB reserved words (condition, key).
+  const C = "`" + col + "`";
+  const nm = x => ["completename", "name"].find(c => hasCol(x, c));
+  if (f.pk && col === "id") {
+    q("Look up one row", `SELECT * FROM ${t} WHERE id = 1;`, "The primary key finds exactly one row, using the index, however big the table is. Replace 1 with a real id.");
+    q("Highest id", `SELECT MAX(id) FROM ${t};`, "ids only grow, so the maximum is the newest row and roughly how many rows were ever created.");
+    return out;
+  }
+  if (f.poly || f.polyType) {
+    const [ic, tc] = f.poly || f.polyType;
+    q("Rows per item type", `SELECT ${tc}, COUNT(*) AS n\nFROM ${t}\nGROUP BY ${tc} ORDER BY n DESC;`, `Which kinds of item this table holds rows for, and how many of each.`);
+    q("Rows for one item", `SELECT * FROM ${t}\nWHERE ${tc} = 'Computer' AND ${ic} = 1;`, "Type and id together pick one item; either alone would mix rows of different items.");
+    return out;
+  }
+  if (f.fk) {
+    const n = nm(f.fk);
+    if (n) q("Show the linked name", `SELECT a.id, a.${C}, b.${n} AS \`linked\`\nFROM ${t} a LEFT JOIN ${f.fk} b ON b.id = a.${C}\nLIMIT 50;`, `The JOIN turns the stored id into ${f.fk}'s ${n}. LEFT JOIN keeps rows where ${C} is 0 (none set); their name comes back empty.`);
+    q("Most used values", `SELECT ${C}, COUNT(*) AS n\nFROM ${t}\nGROUP BY ${C} ORDER BY n DESC LIMIT 20;`, "Counts rows per linked id. The row for 0 counts those with nothing set.");
+    q("Rows with none set", `SELECT COUNT(*) FROM ${t} WHERE ${C} = 0;`, "GLPI stores “none” as 0, not NULL, so IS NULL would find nothing here.");
+    return out;
+  }
+  switch (f.kind) {
+    case "flag":
+      q("How many yes and no", `SELECT ${C}, COUNT(*) AS n\nFROM ${t}\nGROUP BY ${C};`, "One row of output per value: 1 is yes, 0 is no.");
+      q("Only the yes rows", `SELECT * FROM ${t} WHERE ${C} = 1 LIMIT 20;`, `Filters on the flag.${f.idx.length ? " It is indexed, so this stays fast on a large table." : ""}`);
+      break;
+    case "datetime": case "date":
+      q("In the last 30 days", `SELECT * FROM ${t}\nWHERE ${C} >= NOW() - INTERVAL 30 DAY\nORDER BY ${C} DESC LIMIT 20;`, "Date arithmetic in MariaDB: NOW() minus an interval gives the cut-off.");
+      q("Earliest and latest", `SELECT MIN(${C}), MAX(${C}) FROM ${t};`, "The range of values present. MIN and MAX ignore NULLs.");
+      if (f.nul) q("Never set", `SELECT COUNT(*) FROM ${t} WHERE ${C} IS NULL;`, "An empty date is NULL here, so IS NULL counts the rows without one.");
+      break;
+    case "string":
+      q("Search by text", `SELECT * FROM ${t}\nWHERE ${C} LIKE '%abc%' LIMIT 20;`, "LIKE with % on both sides finds the text anywhere in the value; it cannot use an index, so it reads every row.");
+      q("Most common values", `SELECT ${C}, COUNT(*) AS n\nFROM ${t}\nGROUP BY ${C} ORDER BY n DESC LIMIT 20;`, "Groups identical values; a high count on one value is often a default or a duplicate.");
+      q("Empty values", `SELECT COUNT(*) FROM ${t}\nWHERE ${C} IS NULL OR ${C} = '';`, "Text can be empty in two ways, NULL or an empty string, so both are checked.");
+      break;
+    case "text":
+      q("Search the text", `SELECT id, LEFT(${C}, 80) AS start\nFROM ${t} WHERE ${C} LIKE '%abc%' LIMIT 20;`.replace("SELECT id, ", hasCol(t, "id") ? "SELECT id, " : "SELECT "), "LEFT() shows only the start of long text, which keeps the result readable.");
+      q("Longest values", `SELECT LENGTH(${C}) AS len\nFROM ${t} ORDER BY len DESC LIMIT 10;`, "LENGTH() counts bytes, which is what the column's size limit is measured in.");
+      break;
+    case "integer": case "decimal":
+      if (/^(status|type|impact|urgency|priority|level)$/.test(col) || (f.lab && f.lab.datatype === "specific")) {
+        q("Rows per code", `SELECT ${C}, COUNT(*) AS n\nFROM ${t}\nGROUP BY ${C} ORDER BY ${C};`, "This number is a code, not an amount, so counting per value says more than an average would.");
+        q("Rows with one code", `SELECT * FROM ${t} WHERE ${C} = 1 LIMIT 20;`, `Replace 1 with the code you want.${f.idx.length ? " The column is indexed, so this stays fast." : ""}`);
+        break;
+      }
+      q("Range and average", `SELECT MIN(${C}), MAX(${C}), AVG(${C}) FROM ${t};`, "Aggregates over the whole column in one pass.");
+      q("Most common values", `SELECT ${C}, COUNT(*) AS n\nFROM ${t}\nGROUP BY ${C} ORDER BY n DESC LIMIT 20;`, "Shows which numbers occur and how often; useful for codes such as types or levels.");
+      break;
+    default:
+      q("Some values", `SELECT ${C} FROM ${t} LIMIT 20;`, "A first look at what the column holds.");
+  }
+  return out;
+}
+function colLearn(t, col, f) {
+  const out = [], c = (h, x, src) => out.push([h, x, src]);
+  if (f.fk) c("Links are a naming rule", `<code>${esc(col)}</code> points at <code>${esc(f.fk)}</code> because of its name: GLPI declares no foreign keys, and nothing in MariaDB stops an id that leads nowhere.`, "DbUtils::getTableNameForForeignKeyField");
+  if (f.poly || f.polyType) c("One column, many tables", "An itemtype + items_id pair can point at any kind of item. The type column says which table; the id column which row in it.", "CommonDBChild / CommonDBRelation");
+  if (col === "entities_id" || col === "is_recursive") c("Entities", "GLPI filters every list by the entities your profile allows; a SELECT does not, so direct SQL sees every entity's rows.", "DbUtils::getEntitiesRestrictRequest");
+  if (col === "is_deleted") c("Trash before purge", "Delete sets this to 1; purge removes the row. Most queries should add is_deleted = 0 to match what GLPI shows.", "CommonDBTM::delete($force)");
+  if (col === "is_dynamic") c("Filled by inventory", "Inventory sets is_dynamic = 1 on what it creates. Fields an admin locks against inventory are kept in glpi_lockedfields.", "Glpi/Inventory/Asset, Lockedfield");
+  if (f.kind === "flag") c("Booleans are tinyint", "MariaDB has no separate boolean type in storage: GLPI uses tinyint with 0 and 1.", "MariaDB");
+  if (/^timestamp/i.test(f.ty)) c("TIMESTAMP and time zones", "MariaDB stores a TIMESTAMP in UTC and converts it to the connection's time zone when it is read, so two clients in different zones see different clock times for the same moment.", "MariaDB");
+  if (/^datetime/i.test(f.ty)) c("DATETIME is stored as written", "A DATETIME has no time zone: it is returned exactly as it was stored.", "MariaDB");
+  if (/^(varchar|char)/i.test(f.ty)) c("VARCHAR(n)", `Holds up to n characters (here ${(f.ty.match(/\((\d+)\)/) || [, "?"])[1]}); longer values are rejected or cut, depending on the server's SQL mode.`, "MariaDB");
+  if (/text/i.test(f.ty)) c("TEXT sizes", "TEXT holds up to 64 KB, MEDIUMTEXT 16 MB, LONGTEXT 4 GB. Large text is stored off the main row, so selecting it costs more.", "MariaDB");
+  if (/unsigned/i.test(f.ty) && /int/i.test(f.ty)) c("Unsigned integers", "UNSIGNED means no negative values; an INT UNSIGNED reaches 4,294,967,295. ids use it because they never go below zero.", "MariaDB");
+  if (/^decimal/i.test(f.ty)) c("DECIMAL is exact", "DECIMAL keeps exact digits, unlike FLOAT, which is why it is used for money.", "MariaDB");
+  if (f.idx.length) c(f.idx.some(i => i[1]) ? "Indexed and unique" : "Indexed", `MariaDB keeps an index on this column (${f.idx.map(i => esc(i[0])).join(", ")}), so filtering, joining or sorting on it does not read the whole table.${f.idx.some(i => i[1]) ? " A UNIQUE index also refuses a second row with the same value." : ""}`, "the live schema");
+  if (f.lab && f.lab.id) c("Search option " + f.lab.id, `GLPI's search engine knows this column as option ${f.lab.id}: a GLPI search URL filters on it with <code>criteria[0][field]=${f.lab.id}</code>, and API v1 searches use the same number.`, `${f.lab.cls}::rawSearchOptions`);
+  return out;
+}
+function openColInfo(t, col) {
+  const tb = byName.get(t); if (!tb || !tb.c.some(x => x[0] === col)) return;
+  const f = colFacts(t, col), inf = INFO[t] || {};
+  const facts = [
+    `Type <code>${esc(f.ty)}</code>; ${f.nul ? "may be NULL" : "never NULL"}; default ${f.def === null ? "none" : `<code>${esc(f.def)}</code>`}`,
+    f.pk ? "Primary key" : f.idx.length ? `In ${f.idx.length === 1 ? "index" : "indexes"} ${f.idx.map(i => `<code>${esc(i[0])}</code>${i[1] ? " (unique)" : ""}`).join(", ")}` : "Not indexed",
+    f.lab ? `GLPI search option ${f.lab.id ?? "?"} “${esc(f.lab.label)}”${f.lab.datatype ? ` (${esc(f.lab.datatype)})` : ""}, declared in <code>${esc(f.lab.cls)}</code>${f.lab.via ? `; shows <code>${esc(f.lab.via)}</code>` : ""}` : "Not offered in GLPI's search for this table",
+    f.fk ? `Links to <code>${esc(f.fk)}</code>` : "",
+  ].filter(Boolean);
+  const uc = colUses(t, col, f).map(([h, q, how]) => `<div class="uc"><b>${esc(h)}</b><pre>${esc(q)}</pre><p class="how">${esc(how)}</p></div>`).join("");
+  const learn = colLearn(t, col, f);
+  const d = $("info");
+  d.innerHTML = `<div class="ih"><div><h2 id="info-title">${esc(t)}.${esc(col)}</h2><p>${esc(f.lab ? f.lab.label : inf.name || "")}<span class="kind">column</span></p></div><button data-close aria-label="Close">×</button></div>
+    <div class="itabs" role="tablist"><button role="tab" aria-selected="true" data-tab="ov">This column</button><button role="tab" aria-selected="false" data-tab="learn"${learn.length ? "" : " disabled"}>Learn (${learn.length})</button></div>
+    <div class="ib2" data-pane="ov"><div><h3>What it is</h3><p>${colWhat(t, col, f, inf)}</p><h3>Facts</h3><ul class="facts">${facts.map(x => `<li>${x}</li>`).join("")}</ul></div>
+    <div><h3>Use cases</h3>${uc}</div></div>
+    <div class="learn" data-pane="learn" hidden>${learn.map(([h, txt, src]) => `<div class="lc"><b>${esc(h)}</b><p>${txt}</p><small>Source: ${esc(src)}</small></div>`).join("")}</div>
+    <div class="ifoot"><button data-info2="${esc(t)}">About the table</button><span>Read-only queries. Direct SQL sees every entity, not only those a GLPI profile allows.</span></div>`;
+  if (!d.open) d.showModal();
+}
+$("info").addEventListener("click", e => {
+  const i2 = e.target.closest("[data-info2]");
+  if (i2) { openInfo(i2.dataset.info2); return; }
+  const d = $("info");
+  if (e.target === d || e.target.closest("[data-close]")) { d.close(); return; }
+  const c = e.target.closest("[data-cols]");
+  const tb = e.target.closest("[data-tab]");
+  if (tb) {
+    d.querySelectorAll("[data-tab]").forEach(b => b.setAttribute("aria-selected", String(b === tb)));
+    d.querySelectorAll("[data-pane]").forEach(p => { p.hidden = p.dataset.pane !== tb.dataset.tab; });
+    return;
+  }
+  if (c) { d.close(); focus = c.dataset.cols; render(); $("cols").scrollIntoView({block: "start"}); }
+});
+
+fetch("/api/schema-map").then(async r => { if (!r.ok) { let m = r.status; try { m = (await r.json()).error || m; } catch (_) {} throw new Error(m); } return r.json(); })
+  .then(d => {
+    if (d.glpi_version) $("ver").textContent = " " + d.glpi_version;
+    $("built").textContent = `Built ${d.generated_at} from database ${d.database} and the GLPI source at ${d.glpi_root}.`;
+    boot([d.menu, d.tables, d.attach, d.info, d.labels]);
+  })
+  .catch(e => { $("view").innerHTML = `<p class="sub">Could not load the schema map (${esc(e.message)}).</p>`; });
+}
+</script>
+</body>
+</html>

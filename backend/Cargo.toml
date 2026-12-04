@@ -30,6 +30,9 @@ tower = { version = "0.5", features = ["util"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 chrono = { version = "0.4", features = ["serde"] }
+# Reading GLPI's PHP source for the schema map (glpi::schema_map). Already
+# in the lockfile through tracing-subscriber, so no new crate is fetched.
+regex = "1"
 
 [dev-dependencies]
 http-body-util = "0.1"

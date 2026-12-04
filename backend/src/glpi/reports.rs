@@ -31,7 +31,25 @@ use super::refused::Db;
 /// A named alias because clippy rejects the seven-field tuple written inline,
 /// and the column order is already spelled out in the SELECT that fills it:
 /// id, name, itemtypes, group_by, rollup, relations, is_active.
-type ReportRow = (i64, String, Option<String>, String, i8, Option<String>, i8);
+type ReportRow = (
+    i64,
+    String,
+    Option<String>,
+    String,
+    i8,
+    Option<String>,
+    Option<String>,
+    i8,
+);
+
+/// A definition's filters: column name to required value, applied by the
+/// plugin to every item table that has that column (`swcat_count_by`). A
+/// table without the column is not filtered on it - the plugin skips it
+/// rather than failing, which is why the builder says so beside the field.
+pub type Filters = std::collections::BTreeMap<String, String>;
+
+/// More than this many conditions is not a report any more, it is a query.
+const MAX_FILTERS: usize = 10;
 
 /// Guards against a definition set growing until `plugin_init_swcat()` - which
 /// reads this table on EVERY GLPI request - stops being a cheap lookup.
@@ -55,10 +73,12 @@ pub struct ReportDef {
     /// renderer puts them in a second table and does not make them clickable,
     /// because GLPI's search cannot express that join in one hop.
     pub relations: Option<Vec<String>>,
+    /// `None` when the definition has no filters.
+    pub filters: Option<Filters>,
     pub is_active: bool,
 }
 
-/// What the builder submits. No `id`: creating and updating are separate.
+/// What the builder submits. No `id`: an update takes it from the path.
 #[derive(Debug, Clone, Deserialize)]
 pub struct NewReport {
     pub name: String,
@@ -69,6 +89,8 @@ pub struct NewReport {
     pub rollup: bool,
     #[serde(default)]
     pub relations: Option<Vec<String>>,
+    #[serde(default)]
+    pub filters: Option<Filters>,
 }
 
 /// Why a definition was refused, in words the UI can show as-is.
@@ -76,6 +98,7 @@ pub struct NewReport {
 pub enum Invalid {
     EmptyName,
     BadGroupBy,
+    BadFilter,
     TooMany,
 }
 
@@ -89,6 +112,11 @@ impl Invalid {
                                  lowercase, ending in `_id`, for example `locations_id` \
                                  or `states_id`."
                 .into(),
+            Self::BadFilter => format!(
+                "Each filter needs a column name - lowercase letters, digits and \
+                 underscores, such as `states_id` or `is_dynamic` - and a value. At most \
+                 {MAX_FILTERS} filters."
+            ),
             Self::TooMany => format!(
                 "There are already {MAX_DEFINITIONS} definitions. The plugin reads this \
                  table on every GLPI page load, so the list is capped deliberately."
@@ -110,6 +138,69 @@ fn valid_group_by(s: &str) -> bool {
         && s.ends_with("_id")
         && s.chars()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+}
+
+/// A filter column must be a plain identifier: the plugin interpolates it
+/// into `$table.$column`, so anything else is refused here rather than
+/// trusted to the plugin's own `fieldExists` check.
+fn valid_filter_column(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 64
+        && s.chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+}
+
+fn valid_filters(f: &Option<Filters>) -> bool {
+    match f {
+        None => true,
+        Some(m) => {
+            m.len() <= MAX_FILTERS
+                && m.iter()
+                    .all(|(k, v)| valid_filter_column(k) && !v.trim().is_empty() && v.len() <= 255)
+        }
+    }
+}
+
+/// The checks create and update share, so an edit cannot save what a new
+/// definition would have been refused.
+fn validate(def: &NewReport) -> Result<(), Invalid> {
+    if def.name.trim().is_empty() {
+        return Err(Invalid::EmptyName);
+    }
+    if !valid_group_by(&def.group_by) {
+        return Err(Invalid::BadGroupBy);
+    }
+    if !valid_filters(&def.filters) {
+        return Err(Invalid::BadFilter);
+    }
+    Ok(())
+}
+
+/// The JSON columns, encoded once for both INSERT and UPDATE. An empty list
+/// or map is stored as NULL, which the renderer reads as "no restriction".
+fn encode(def: &NewReport) -> Result<(Option<String>, Option<String>, Option<String>)> {
+    let itemtypes = def
+        .itemtypes
+        .as_ref()
+        .filter(|v| !v.is_empty())
+        .map(serde_json::to_string)
+        .transpose()
+        .context("encoding itemtypes")?;
+    let relations = def
+        .relations
+        .as_ref()
+        .filter(|v| !v.is_empty())
+        .map(serde_json::to_string)
+        .transpose()
+        .context("encoding relations")?;
+    let filters = def
+        .filters
+        .as_ref()
+        .filter(|m| !m.is_empty())
+        .map(serde_json::to_string)
+        .transpose()
+        .context("encoding filters")?;
+    Ok((itemtypes, relations, filters))
 }
 
 impl Db {
@@ -135,7 +226,7 @@ impl Db {
 
         let rows: Vec<ReportRow> = conn
             .query(
-                "SELECT id, name, itemtypes, group_by, rollup, relations, is_active \
+                "SELECT id, name, itemtypes, group_by, rollup, relations, filters, is_active \
                  FROM glpi_plugin_swcat_reports \
                  ORDER BY name",
             )
@@ -145,23 +236,29 @@ impl Db {
         Ok(rows
             .into_iter()
             .map(
-                |(id, name, itemtypes, group_by, rollup, relations, is_active)| ReportDef {
-                    id,
-                    // Invalid JSON is treated as "no restriction", matching the
-                    // renderer. A definition is not worth hiding over a field
-                    // the report itself would shrug at.
-                    itemtypes: itemtypes
-                        .as_deref()
-                        .and_then(|s| serde_json::from_str::<Vec<String>>(s).ok())
-                        .filter(|v| !v.is_empty()),
-                    name,
-                    group_by,
-                    rollup: rollup != 0,
-                    relations: relations
-                        .as_deref()
-                        .and_then(|s| serde_json::from_str::<Vec<String>>(s).ok())
-                        .filter(|v| !v.is_empty()),
-                    is_active: is_active != 0,
+                |(id, name, itemtypes, group_by, rollup, relations, filters, is_active)| {
+                    ReportDef {
+                        id,
+                        // Invalid JSON is treated as "no restriction", matching the
+                        // renderer. A definition is not worth hiding over a field
+                        // the report itself would shrug at.
+                        itemtypes: itemtypes
+                            .as_deref()
+                            .and_then(|s| serde_json::from_str::<Vec<String>>(s).ok())
+                            .filter(|v| !v.is_empty()),
+                        name,
+                        group_by,
+                        rollup: rollup != 0,
+                        relations: relations
+                            .as_deref()
+                            .and_then(|s| serde_json::from_str::<Vec<String>>(s).ok())
+                            .filter(|v| !v.is_empty()),
+                        filters: filters
+                            .as_deref()
+                            .and_then(|s| serde_json::from_str::<Filters>(s).ok())
+                            .filter(|m| !m.is_empty()),
+                        is_active: is_active != 0,
+                    }
                 },
             )
             .collect())
@@ -169,11 +266,8 @@ impl Db {
 
     /// Save a new definition. Returns its id.
     pub async fn create_report_def(&self, def: &NewReport) -> Result<Result<i64, Invalid>> {
-        if def.name.trim().is_empty() {
-            return Ok(Err(Invalid::EmptyName));
-        }
-        if !valid_group_by(&def.group_by) {
-            return Ok(Err(Invalid::BadGroupBy));
+        if let Err(invalid) = validate(def) {
+            return Ok(Err(invalid));
         }
 
         let mut conn = self
@@ -193,32 +287,21 @@ impl Db {
         // Bound parameters, not formatting: `name` is free text straight from
         // the builder. The ids elsewhere in this crate are formatted because
         // they are i64 from GLPI's own API; this is not that.
-        let itemtypes = def
-            .itemtypes
-            .as_ref()
-            .filter(|v| !v.is_empty())
-            .map(serde_json::to_string)
-            .transpose()
-            .context("encoding itemtypes")?;
-
-        let relations = def
-            .relations
-            .as_ref()
-            .filter(|v| !v.is_empty())
-            .map(serde_json::to_string)
-            .transpose()
-            .context("encoding relations")?;
+        let (itemtypes, relations, filters) = encode(def)?;
 
         conn.exec_drop(
             "INSERT INTO glpi_plugin_swcat_reports \
-                 (name, itemtypes, group_by, rollup, relations, is_active, date_creation, date_mod) \
-             VALUES (:name, :itemtypes, :group_by, :rollup, :relations, 1, NOW(), NOW())",
+                 (name, itemtypes, group_by, rollup, relations, filters, is_active, \
+                  date_creation, date_mod) \
+             VALUES (:name, :itemtypes, :group_by, :rollup, :relations, :filters, 1, \
+                     NOW(), NOW())",
             params! {
                 "name" => def.name.trim(),
                 "itemtypes" => itemtypes,
                 "group_by" => &def.group_by,
                 "rollup" => i8::from(def.rollup),
                 "relations" => relations,
+                "filters" => filters,
             },
         )
         .await
@@ -226,6 +309,65 @@ impl Db {
 
         let id = conn.last_insert_id().unwrap_or_default() as i64;
         Ok(Ok(id))
+    }
+
+    /// Replace one definition in place. `Ok(false)` when no such row.
+    ///
+    /// Keeps the id, so the GLPI menu entry and any link to
+    /// `report/builder.php?id=N` keep working - the reason this exists when
+    /// delete-then-create already reaches the same content. Gated by the same
+    /// flag as create and delete for that reason too: it can write nothing
+    /// those two together could not.
+    pub async fn update_report_def(
+        &self,
+        id: i64,
+        def: &NewReport,
+    ) -> Result<Result<bool, Invalid>> {
+        if let Err(invalid) = validate(def) {
+            return Ok(Err(invalid));
+        }
+
+        let mut conn = self
+            .pool
+            .get_conn()
+            .await
+            .context("connecting to GLPI's database")?;
+
+        let (itemtypes, relations, filters) = encode(def)?;
+
+        // affected_rows() counts CHANGED rows by default, so an unchanged
+        // save would read as "not found". Existence is checked separately.
+        let exists: Option<i64> = conn
+            .exec_first(
+                "SELECT id FROM glpi_plugin_swcat_reports WHERE id = :id",
+                params! { "id" => id },
+            )
+            .await
+            .context("looking up report definition")?;
+        if exists.is_none() {
+            return Ok(Ok(false));
+        }
+
+        conn.exec_drop(
+            "UPDATE glpi_plugin_swcat_reports SET \
+                 name = :name, itemtypes = :itemtypes, group_by = :group_by, \
+                 rollup = :rollup, relations = :relations, filters = :filters, \
+                 date_mod = NOW() \
+             WHERE id = :id",
+            params! {
+                "id" => id,
+                "name" => def.name.trim(),
+                "itemtypes" => itemtypes,
+                "group_by" => &def.group_by,
+                "rollup" => i8::from(def.rollup),
+                "relations" => relations,
+                "filters" => filters,
+            },
+        )
+        .await
+        .context("updating report definition")?;
+
+        Ok(Ok(true))
     }
 
     /// Delete one definition. `false` when no such row.
@@ -253,7 +395,28 @@ impl Db {
 
 #[cfg(test)]
 mod tests {
-    use super::valid_group_by;
+    use super::{valid_filters, valid_group_by, Filters};
+
+    #[test]
+    fn filters_must_be_identifiers_with_values() {
+        let ok: Filters = [("states_id".into(), "3".into())].into();
+        assert!(valid_filters(&Some(ok)));
+        assert!(valid_filters(&None));
+        for (k, v) in [
+            ("states_id; DROP", "3"),
+            ("Glpi_x", "1"),
+            ("", "1"),
+            ("states_id", " "),
+            ("a.b", "1"),
+        ] {
+            let f: Filters = [(k.to_string(), v.to_string())].into();
+            assert!(!valid_filters(&Some(f)), "{k:?}={v:?} should be refused");
+        }
+        let many: Filters = (0..11)
+            .map(|i| (format!("c{i}"), "1".to_string()))
+            .collect();
+        assert!(!valid_filters(&Some(many)));
+    }
 
     #[test]
     fn accepts_real_foreign_keys() {

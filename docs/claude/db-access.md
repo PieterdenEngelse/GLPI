@@ -66,6 +66,16 @@ still covers half the surface:
   tables, for instance, where there is no history, no derived state and no
   entity scoping to bypass. Gate each behind its own `GLPI_INV_*_WRITES` flag.
 
+## The schema map reads the catalogue, not GLPI's data (2026-12-03)
+
+`glpi::schema_map` reads `information_schema.COLUMNS` and `.STATISTICS` for
+the database `GLPI_DB_URL` names - table and column definitions only, never a
+row of GLPI's data, so there is no entity scope for it to bypass. Neither API
+describes tables at all. The rest of the map comes from GLPI's PHP source,
+found through the running nginx's `root`. Regenerating rebuilds an in-memory
+copy and writes nothing, so it has no `GLPI_INV_*` flag. Served at
+`/api/schema-map/view`, opened from the Schema map tile on the DB page.
+
 ## A database account does not help with the API
 
 Settled in `docs/gl-db-api.md`: the endpoint list, each endpoint's field list,

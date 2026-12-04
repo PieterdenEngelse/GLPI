@@ -90,6 +90,7 @@ fn Tile(route: Route, label: &'static str, blurb: &'static str) -> Element {
 fn blurb(route: &Route) -> &'static str {
     match route {
         Route::Home {} => "This page.",
+        Route::Setup {} => "Maintenance and other setup.",
         Route::Agents {} => "Which inventory agents have stopped reporting. The reason this app exists.",
         Route::Computers {} => "Every machine GLPI holds, and which of them no agent speaks for.",
         Route::Status {} => "The GLPI identity this app reads with, and what it is allowed to see.",
@@ -100,7 +101,9 @@ fn blurb(route: &Route) -> &'static str {
         | Route::InvNetwork {} | Route::InvRefused {} => "What the agents found inside the machines - hardware, software, network, and the submissions GLPI refused.",
         Route::InvIcons {} => "GLPI's Tabler icons sorted by the relation a CI plays, for picking one in Setup.",
         Route::Rights { .. } => "Who may do what: profiles, the API's own rights, and the database grant.",
+        Route::Rules {} => "GLPI's rule collections, in the order GLPI runs them, and which can refuse an import.",
         Route::Db { .. } => "MariaDB under GLPI: settings, what can be changed, and what a change costs.",
+        Route::Php {} => "GLPI's PHP side. Nothing here yet.",
         Route::Netw {} | Route::NetwProxy {} => "This machine's networking, and the proxy in front of GLPI.",
         Route::Sec {} => "What is exposed, what is not checked, and what this app cannot see.",
         Route::Perf {} | Route::PerfHistory { .. } | Route::PerfPhp { .. }

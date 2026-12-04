@@ -67,6 +67,8 @@ Read the file named before working on its area; each is self-contained.
 | `php-tuning.md` | session expiry, php.ini, the Logout tile |
 | `mariadb-variables.md` | the variables pages, `hazard`, the init file |
 | `db-restart.md` | `scripts/db-restart.sh`, `backend/src/db_restart.rs` |
+| `test-db-copy.md` | `scripts/db-copy-test.sh`, `backend/src/db_copy.rs`, the test database |
+| `sql-reports.md` | the SQL reports: swcat `report/sql.php`, `glpi::sql_reports`, the read-only rules |
 | `engine-page.md` | before even considering a storage-engine page or write |
 
 Reference docs, not guidance: `docs/gl-rights.md` (endpoint-to-right mapping

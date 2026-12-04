@@ -33,6 +33,11 @@ pub struct AgentStatus {
     /// rather than failing to parse.
     #[serde(default)]
     pub not_landing: bool,
+
+    /// The linked Computer's name ("nixos"), shown in place of the deviceid
+    /// the agent is named after. Option, so an older backend gives a blank.
+    #[serde(default)]
+    pub computer_name: Option<String>,
 }
 
 /// Absolute URL for a backend path, resolved against the page's own origin.
@@ -1097,7 +1102,7 @@ pub struct RuleSummary {
     pub actions: usize,
 }
 
-/// The rule collections the rules tab tiles.
+/// The rule collections the Rules page tiles.
 #[derive(Clone, PartialEq, serde::Deserialize)]
 pub struct RulesReport {
     /// False when GLPI served no rule collections at all. Not the same as
@@ -1764,6 +1769,56 @@ pub async fn db_restart(
     res.json::<RestartRun>().await.map_err(|e| e.to_string())
 }
 
+/// Ask the backend to open HeidiSQL on its saved "testdb" session.
+///
+/// Returns the backend's one-line confirmation. The session itself - the
+/// everyday one with port 3307 - is HeidiSQL's, saved in its own settings.
+pub async fn heidi_testdb() -> Result<String, String> {
+    let res = reqwest::Client::new()
+        .post(api_url("/api/heidi/testdb"))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    let ok = res.status().is_success();
+    let status = res.status();
+    let v = res.json::<serde_json::Value>().await.ok();
+    let field = |k: &str| {
+        v.as_ref()
+            .and_then(|v| v.get(k).and_then(|e| e.as_str().map(String::from)))
+    };
+    if ok {
+        Ok(field("message").unwrap_or_else(|| "HeidiSQL is opening.".to_string()))
+    } else {
+        Err(field("error").unwrap_or_else(|| status.to_string()))
+    }
+}
+
+/// Ask the backend to copy the main MariaDB into the test one.
+///
+/// The answer has RestartRun's shape - code, output, script, preview - and
+/// the same exit-code scheme, so it reuses the type. `preview` runs the
+/// script with DRY_RUN: it lists what would be replaced and changes nothing,
+/// and is allowed even when the backend's copy flag is off.
+pub async fn db_copy_test(preview: bool) -> Result<RestartRun, String> {
+    let res = reqwest::Client::new()
+        .post(api_url("/api/db/copy-test"))
+        .json(&serde_json::json!({ "preview": preview }))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !res.status().is_success() {
+        let status = res.status();
+        let msg = res
+            .json::<serde_json::Value>()
+            .await
+            .ok()
+            .and_then(|v| v.get("error").and_then(|e| e.as_str().map(String::from)))
+            .unwrap_or_else(|| status.to_string());
+        return Err(msg);
+    }
+    res.json::<RestartRun>().await.map_err(|e| e.to_string())
+}
+
 /// One timed thing: an endpoint of GLPI's, or a query of the kind its pages
 /// run. Every field optional-by-default for the usual reason - a backend
 /// that grows a field should not fail the page that has not learned it yet.
@@ -1867,6 +1922,53 @@ pub async fn fetch_plugins() -> Result<PluginsReport, ApiError> {
 
 pub async fn fetch_rules() -> Result<RulesReport, ApiError> {
     get_json::<RulesReport>("/api/rules").await
+}
+
+/// One structural fault on one rule. Mirrors backend `glpi::rule_audit::Finding`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct RuleFinding {
+    #[serde(default)]
+    pub rule_type: String,
+    #[serde(default)]
+    pub rules_id: i64,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub ranking: i64,
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub detail: String,
+    #[serde(default)]
+    pub other_id: Option<i64>,
+    #[serde(default)]
+    pub other_name: Option<String>,
+    #[serde(default)]
+    pub source: String,
+}
+
+/// One collection's audit. Mirrors backend `glpi::rule_audit::CollectionAudit`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct RuleCollectionAudit {
+    #[serde(default)]
+    pub rule_type: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub total: usize,
+    #[serde(default)]
+    pub active: usize,
+    #[serde(default)]
+    pub stops_on_first_match: Option<bool>,
+    /// Set when the collection could not be read. Never render as clean.
+    #[serde(default)]
+    pub error: Option<String>,
+    #[serde(default)]
+    pub findings: Vec<RuleFinding>,
+}
+
+pub async fn fetch_rule_audit() -> Result<Vec<RuleCollectionAudit>, ApiError> {
+    get_json::<Vec<RuleCollectionAudit>>("/api/rules/audit").await
 }
 
 pub async fn fetch_attributes() -> Result<AttributesReport, ApiError> {
@@ -2328,6 +2430,9 @@ pub struct ReportDef {
     /// Owner types counted through their link tables, in a second table.
     #[serde(default)]
     pub relations: Option<Vec<String>>,
+    /// Column name to required value. `None` when there are none.
+    #[serde(default)]
+    pub filters: Option<std::collections::BTreeMap<String, String>>,
     #[serde(default)]
     pub is_active: bool,
 }
@@ -2352,18 +2457,37 @@ pub async fn fetch_reports() -> Result<ReportList, ApiError> {
 pub async fn create_report(def: &ReportDef) -> Result<(), String> {
     let r = reqwest::Client::new()
         .post(api_url("/api/reports"))
-        .json(&serde_json::json!({
-            "name": def.name,
-            "itemtypes": def.itemtypes,
-            "group_by": def.group_by,
-            "rollup": def.rollup,
-            "relations": def.relations,
-        }))
+        .json(&report_body(def))
         .send()
         .await
         .map_err(|e| e.to_string())?;
 
     api_result(r).await
+}
+
+/// Replaces a saved definition in place, keeping its id - and so its GLPI
+/// menu entry and any link to it.
+pub async fn update_report(id: i64, def: &ReportDef) -> Result<(), String> {
+    let r = reqwest::Client::new()
+        .put(api_url(&format!("/api/reports/{id}")))
+        .json(&report_body(def))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    api_result(r).await
+}
+
+/// The backend's `NewReport`: everything but the id and `is_active`.
+fn report_body(def: &ReportDef) -> serde_json::Value {
+    serde_json::json!({
+        "name": def.name,
+        "itemtypes": def.itemtypes,
+        "group_by": def.group_by,
+        "rollup": def.rollup,
+        "relations": def.relations,
+        "filters": def.filters,
+    })
 }
 
 pub async fn delete_report(id: i64) -> Result<(), String> {
@@ -2390,4 +2514,332 @@ async fn api_result(r: reqwest::Response) -> Result<(), String> {
             .unwrap_or_else(|| status.to_string())),
         Err(_) => Err(status.to_string()),
     }
+}
+
+/// What the schema map was last built from. Every field `Option`, like the
+/// rest of this file, so a drifting backend leaves a blank rather than a
+/// failed parse.
+#[derive(serde::Deserialize, Clone, PartialEq, Debug, Default)]
+pub struct SchemaMapSummary {
+    pub generated_at: Option<String>,
+    pub glpi_version: Option<String>,
+    pub database: Option<String>,
+    pub tables: Option<usize>,
+    pub links: Option<usize>,
+    pub menu_entries: Option<usize>,
+}
+
+/// The current schema map's summary. The backend builds the map on first
+/// request, so the first call after a restart takes a few seconds.
+pub async fn fetch_schema_summary() -> Result<SchemaMapSummary, ApiError> {
+    get_json("/api/schema-map/summary").await
+}
+
+/// Rebuild the schema map from the current database and GLPI source.
+/// Nothing is written anywhere; the backend replaces its in-memory copy.
+pub async fn regenerate_schema_map() -> Result<SchemaMapSummary, String> {
+    let res = reqwest::Client::new()
+        .post(api_url("/api/schema-map/regenerate"))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !res.status().is_success() {
+        let status = res.status();
+        let msg = res
+            .json::<serde_json::Value>()
+            .await
+            .ok()
+            .and_then(|v| v.get("error").and_then(|e| e.as_str().map(String::from)))
+            .unwrap_or_else(|| status.to_string());
+        return Err(msg);
+    }
+    res.json::<SchemaMapSummary>()
+        .await
+        .map_err(|e| e.to_string())
+}
+
+// ------------------------------------------------------------- SQL reports
+
+/// A saved SQL report: one read-only SELECT the swcat plugin renders in GLPI.
+#[derive(Clone, PartialEq, Debug, Default, serde::Deserialize)]
+pub struct SqlReport {
+    #[serde(default)]
+    pub id: i64,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub query: String,
+    #[serde(default)]
+    pub comment: Option<String>,
+    #[serde(default)]
+    pub is_active: bool,
+    #[serde(default)]
+    pub date_mod: Option<String>,
+    /// The latest run in GLPI (previews here do not count).
+    #[serde(default)]
+    pub last_run: Option<String>,
+    #[serde(default)]
+    pub last_ms: Option<u32>,
+    #[serde(default)]
+    pub last_rows: Option<u32>,
+    #[serde(default)]
+    pub last_error: Option<String>,
+}
+
+#[derive(Clone, PartialEq, Debug, Default, serde::Deserialize)]
+pub struct SqlReportList {
+    #[serde(default)]
+    pub reports: Vec<SqlReport>,
+    /// False until the updated swcat plugin has run once in GLPI.
+    #[serde(default)]
+    pub table_present: bool,
+    /// Whether GLPI_INV_SQL_REPORT_WRITES is set.
+    #[serde(default)]
+    pub writes_enabled: bool,
+    #[serde(default)]
+    pub preview_rows: Option<usize>,
+}
+
+#[derive(Clone, PartialEq, Debug, Default, serde::Deserialize)]
+pub struct SqlPreview {
+    #[serde(default)]
+    pub columns: Vec<String>,
+    #[serde(default)]
+    pub rows: Vec<Vec<Option<String>>>,
+    #[serde(default)]
+    pub truncated: bool,
+    #[serde(default)]
+    pub ms: Option<u64>,
+}
+
+pub async fn fetch_sql_reports() -> Result<SqlReportList, ApiError> {
+    get_json::<SqlReportList>("/api/sql-reports").await
+}
+
+/// Runs a query read-only on the backend. The error is the backend's own
+/// sentence: why the query was refused, or MariaDB's message.
+pub async fn preview_sql(query: &str) -> Result<SqlPreview, String> {
+    let r = reqwest::Client::new()
+        .post(api_url("/api/sql-reports/preview"))
+        .json(&serde_json::json!({ "query": query }))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !r.status().is_success() {
+        return Err(api_result(r).await.err().unwrap_or_default());
+    }
+    r.json::<SqlPreview>().await.map_err(|e| e.to_string())
+}
+
+/// Creates (`id` None) or replaces a saved SQL report.
+pub async fn save_sql_report(
+    id: Option<i64>,
+    name: &str,
+    query: &str,
+    comment: &str,
+    is_active: bool,
+) -> Result<(), String> {
+    let body = serde_json::json!({
+        "name": name, "query": query, "comment": comment, "is_active": is_active,
+    });
+    let c = reqwest::Client::new();
+    let req = match id {
+        None => c.post(api_url("/api/sql-reports")),
+        Some(id) => c.put(api_url(&format!("/api/sql-reports/{id}"))),
+    };
+    let r = req.json(&body).send().await.map_err(|e| e.to_string())?;
+    api_result(r).await
+}
+
+pub async fn delete_sql_report(id: i64) -> Result<(), String> {
+    let r = reqwest::Client::new()
+        .delete(api_url(&format!("/api/sql-reports/{id}")))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    api_result(r).await
+}
+
+// ---------------------------------------------------------- report builder UI
+
+/// The parts of the schema map the graphical builder needs. Columns are the
+/// backend's tuples: name, type, nullable, default.
+#[derive(Clone, PartialEq, Debug, Default, serde::Deserialize)]
+pub struct MapTable {
+    #[serde(default)]
+    pub t: String,
+    #[serde(default)]
+    pub c: Vec<(String, String, u8, Option<String>)>,
+    /// Outgoing links: (column, target table).
+    #[serde(default)]
+    pub o: Vec<(String, String)>,
+}
+
+#[derive(Clone, PartialEq, Debug, Default, serde::Deserialize)]
+pub struct MapLabel {
+    #[serde(default)]
+    pub label: String,
+}
+
+#[derive(Clone, PartialEq, Debug, Default, serde::Deserialize)]
+pub struct MapInfo {
+    #[serde(default)]
+    pub name: Option<String>,
+}
+
+#[derive(Clone, PartialEq, Debug, Default, serde::Deserialize)]
+pub struct BuilderSchema {
+    #[serde(default)]
+    pub tables: Vec<MapTable>,
+    #[serde(default)]
+    pub labels: std::collections::BTreeMap<String, std::collections::BTreeMap<String, MapLabel>>,
+    #[serde(default)]
+    pub info: std::collections::BTreeMap<String, MapInfo>,
+}
+
+pub async fn fetch_builder_schema() -> Result<BuilderSchema, ApiError> {
+    get_json::<BuilderSchema>("/api/schema-map").await
+}
+
+/// Turns the builder's choices into SQL on the backend, which checks every
+/// name against the live catalogue. The error is the backend's sentence.
+pub async fn build_sql(spec: &serde_json::Value) -> Result<String, String> {
+    let r = reqwest::Client::new()
+        .post(api_url("/api/sql-reports/build"))
+        .json(spec)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !r.status().is_success() {
+        return Err(api_result(r).await.err().unwrap_or_default());
+    }
+    let v = r
+        .json::<serde_json::Value>()
+        .await
+        .map_err(|e| e.to_string())?;
+    v.get("sql")
+        .and_then(|s| s.as_str())
+        .map(str::to_string)
+        .ok_or_else(|| "The backend returned no SQL.".to_string())
+}
+
+// ----------------------------------------------------------- php-fpm pools
+
+/// Mirrors the backend's `fpm::Pools`. Every field defaulted, like the rest
+/// of this file, so a drifting backend blanks a cell rather than failing.
+#[derive(serde::Deserialize, Clone, PartialEq, Debug, Default)]
+pub struct FpmPools {
+    #[serde(default)]
+    pub running: bool,
+    #[serde(default)]
+    pub config_path: Option<String>,
+    #[serde(default)]
+    pub config_error: Option<String>,
+    #[serde(default)]
+    pub pools: Vec<FpmPool>,
+    #[serde(default)]
+    pub configured: bool,
+    /// GLPI_INV_FPM_WRITES is on and a tuning file is configured.
+    #[serde(default)]
+    pub writable: bool,
+    #[serde(default)]
+    pub path: Option<String>,
+}
+
+#[derive(serde::Deserialize, Clone, PartialEq, Debug, Default)]
+pub struct FpmPool {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub settings: Vec<(String, String)>,
+    #[serde(default)]
+    pub unset: Vec<String>,
+    #[serde(default)]
+    pub env_count: usize,
+    #[serde(default)]
+    pub workers: usize,
+    /// Overrides in the tuning file, applied by the next rebuild.
+    #[serde(default)]
+    pub wanted: Vec<(String, String)>,
+    /// Settings the Pools tile may change.
+    #[serde(default)]
+    pub editable: Vec<String>,
+}
+
+pub async fn fetch_fpm_pools() -> Result<FpmPools, ApiError> {
+    get_json::<FpmPools>("/api/php/pools").await
+}
+
+/// Overrides one pool setting in the tuning file, or removes the override
+/// with None. Applies nothing: a nixos-rebuild switch does.
+pub async fn set_fpm_setting(name: &str, value: Option<&str>) -> Result<(), String> {
+    let req = reqwest::Client::new().post(api_url(&format!("/api/php/pools/{name}")));
+    let req = match value {
+        Some(v) => req.json(&serde_json::json!({ "value": v })),
+        None => req,
+    };
+    let r = req.send().await.map_err(|e| e.to_string())?;
+    api_result(r).await
+}
+
+// ----------------------------------------------------------- php.ini settings
+
+/// Mirrors the backend's `php_ini::IniSetting`.
+#[derive(serde::Deserialize, Clone, PartialEq, Debug, Default)]
+pub struct IniSetting {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub access: u8,
+    #[serde(default)]
+    pub value: String,
+    #[serde(default)]
+    pub from_files: bool,
+    /// "pool", "package", "logout" or "user-only".
+    #[serde(default)]
+    pub owner: String,
+    #[serde(default)]
+    pub wanted: Option<String>,
+}
+
+#[derive(serde::Deserialize, Clone, PartialEq, Debug, Default)]
+pub struct IniReport {
+    #[serde(default)]
+    pub php_version: Option<String>,
+    #[serde(default)]
+    pub loaded_ini: Option<String>,
+    #[serde(default)]
+    pub scanned_ini: Vec<String>,
+    #[serde(default)]
+    pub settings: Vec<IniSetting>,
+}
+
+#[derive(serde::Deserialize, Clone, PartialEq, Debug, Default)]
+pub struct IniResponse {
+    #[serde(default)]
+    pub configured: bool,
+    #[serde(default)]
+    pub writable: bool,
+    #[serde(default)]
+    pub path: Option<String>,
+    #[serde(default)]
+    pub report: Option<IniReport>,
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
+pub async fn fetch_php_ini() -> Result<IniResponse, ApiError> {
+    get_json::<IniResponse>("/api/php/ini").await
+}
+
+/// Writes one php.ini setting into the tuning file, or clears it with None.
+/// Applies nothing: a nixos-rebuild switch does.
+pub async fn set_php_ini(name: &str, value: Option<&str>) -> Result<(), String> {
+    let req = reqwest::Client::new().post(api_url(&format!("/api/php/ini/{name}")));
+    let req = match value {
+        Some(v) => req.json(&serde_json::json!({ "value": v })),
+        None => req,
+    };
+    let r = req.send().await.map_err(|e| e.to_string())?;
+    api_result(r).await
 }

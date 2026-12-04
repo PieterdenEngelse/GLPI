@@ -10,6 +10,31 @@ Nothing until 2026-11-15. Every write path, and the flag that gates it:
   `GLPI_INV_VARIABLE_WRITES` — see `mariadb-variables.md`
 - the `glpi_inv` schema and its sampler — **no flag** — see below
 - the php.ini tuning file — `GLPI_INV_PHP_WRITES` — see `php-tuning.md`
+- `POST /api/php/ini/{name}`, any other php.ini setting, into that same
+  file — `GLPI_INV_PHP_INI_WRITES` (2026-12-03) — see `php-tuning.md`. Its
+  own flag so that enabling the Logout tile does not also allow
+  `memory_limit` or `disable_functions`; each writer refuses the other's
+  keys (`TuningFile::set` / `set_ini`).
+- `POST /api/php/pools/{name}`, PHP-FPM pool settings (pm.*, request
+  timeouts, slowlog, status path), into that same file as
+  `lib.mkForce` overrides of glpi.nix — `GLPI_INV_FPM_WRITES` (2026-12-03) —
+  see `php-tuning.md`. Its own flag: how many requests GLPI serves at once
+  was granted by neither php.ini flag.
+- `POST/PUT/DELETE /api/sql-reports…` — `GLPI_INV_SQL_REPORT_WRITES` — rows
+  in the swcat plugin's own `glpi_plugin_swcat_sqlreports`; see
+  `sql-reports.md`. Preview (`POST /api/sql-reports/preview`) writes nothing
+  and has no flag.
+- `POST /api/db/copy-test`, running `scripts/db-copy-test.sh` —
+  `GLPI_INV_TEST_DB_COPY` — see `test-db-copy.md`. Writes the TEST MariaDB
+  (port 3307) only; GLPI's server is read once by `mariadb-dump`.
+
+- `POST /api/reports`, `PUT /api/reports/{id}`, `DELETE /api/reports/{id}` —
+  `GLPI_INV_REPORT_WRITES` — rows in the swcat plugin's own
+  `glpi_plugin_swcat_reports`, nothing else (`backend/src/glpi/reports.rs`).
+  The PUT (edit in place) was added 2026-12-03 under the same flag, by
+  pde's decision: an edit writes nothing that delete-then-create could not
+  already write, so it is not a widening. What it adds is keeping the id,
+  and with it the GLPI menu entry and links to the report.
 
 All flags are off by default, and a new write path gets a **new** flag rather
 than a widening of an existing one. `POST /api/mariadb/engine` and its

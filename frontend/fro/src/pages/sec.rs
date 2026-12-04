@@ -33,17 +33,37 @@ pub fn Sec() -> Element {
                     "Every check says what it cannot establish, because a check you trust "
                     "further than it reaches is worse than no check."
                 }
+                // Jump links, the same plain #anchors the Database page uses.
+                // The two panels below are fixed, so their links are too.
+                div { class: "mb-4 text-sm",
+                    for (i , t) in list.iter().enumerate() {
+                        span { key: "{t.id}",
+                            if i > 0 {
+                                " \u{b7} "
+                            }
+                            a { class: "link link-primary", href: "#sec-{t.id}", "{t.title}" }
+                        }
+                    }
+                    if !list.is_empty() {
+                        " \u{b7} "
+                    }
+                    a { class: "link link-primary", href: "#sec-glpi-health", "GLPI's own health" }
+                    " \u{b7} "
+                    a { class: "link link-primary", href: "#sec-login-sessions", "Login sessions" }
+                }
                 div { class: "grid gap-4 lg:grid-cols-2",
                     for t in list.iter() {
-                        TileCard { key: "{t.id}", tile: t.clone() }
+                        div { key: "{t.id}", id: "sec-{t.id}",
+                            TileCard { tile: t.clone() }
+                        }
                     }
                 }
 
                 // Below the tiles, and each fetching on its own. The tiles are
                 // the page's answer and must not wait on either of these.
                 div { class: "mt-6 grid gap-4",
-                    GlpiHealthPanel {}
-                    LoginSessionPanel {}
+                    div { id: "sec-glpi-health", GlpiHealthPanel {} }
+                    div { id: "sec-login-sessions", LoginSessionPanel {} }
                 }
             },
             None => rsx! {

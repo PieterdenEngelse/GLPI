@@ -57,12 +57,11 @@ pub const INSTRUCT_SUBS: [(&str, &str); 2] = [("general", "General"), ("template
 
 pub const RIGHTS_TABS: [(&str, &str); 3] =
     [("profiles", "Profiles"), ("api", "API"), ("db", "Database")];
-pub const DB_TABS: [(&str, &str); 5] = [
+pub const DB_TABS: [(&str, &str); 4] = [
     ("overview", "Overview"),
     ("db-read", "db-read"),
     ("api-read", "api-read"),
     ("maria", "Maria"),
-    ("rules", "rules"),
 ];
 
 /// Third-level names: the sub-tabs two of the DB tabs carry, as they appear in
@@ -103,6 +102,11 @@ pub const VARS_SUBS: [(&str, &str); 4] = [
 pub fn destinations() -> Vec<Dest> {
     vec![
         Dest {
+            route: Route::Setup {},
+            label: "Setup",
+            in_header: true,
+        },
+        Dest {
             route: Route::Agents {},
             label: "Agents",
             in_header: true,
@@ -141,11 +145,21 @@ pub fn destinations() -> Vec<Dest> {
             in_header: true,
         },
         Dest {
+            route: Route::Rules {},
+            label: "Rules",
+            in_header: true,
+        },
+        Dest {
             route: Route::Db {
                 tab: String::new(),
                 sub: String::new(),
             },
             label: "DB",
+            in_header: true,
+        },
+        Dest {
+            route: Route::Php {},
+            label: "PHP",
             in_header: true,
         },
         // This machine's own networking. Distinct from the fleet network

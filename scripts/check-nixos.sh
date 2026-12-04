@@ -29,6 +29,11 @@
 # differences are shown, and only an explicit "y" copies, git-adds and runs
 # nixos-rebuild switch. Anything but "y" - or no terminal to ask on - copies
 # nothing.
+#
+# --if-changed also catches the dashboard's own tuning files (php-tuning.nix,
+# nginx-tuning.nix): when one was written after the running system was
+# built, the dashboard has saved settings nothing has applied yet. With
+# --install it then offers the rebuild that applies them, behind the same "y".
 set -euo pipefail
 
 install=false
@@ -46,6 +51,60 @@ live_dir="${NIXOS_DIR:-/etc/nixos}"
 host="${NIXOS_HOST:-nixos}"
 files=(glpi.nix glpi-icon-relations.js glpi-icon-aliases.css glpi-plugins)
 
+# The dashboard's tuning files, as its own env file names them - the same
+# paths the backend writes. Only the two path variables are read, not the
+# whole file: it also holds credentials.
+env_file="${GLPI_INV_ENV:-$HOME/.config/glpi-inv/env}"
+tuning_files=()
+for var in GLPI_INV_PHP_TUNING GLPI_INV_NGINX_TUNING; do
+    path="$(grep -E "^$var=" "$env_file" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '"' || true)"
+    if [[ -n "$path" && -f "$path" ]]; then tuning_files+=("$path"); fi
+done
+
+# Tuning files written since the running system was built, and - with
+# --install and a terminal - the rebuild that applies them.
+#
+# "Since it was built" is /run/current-system's own timestamp: every switch
+# re-points that link, so its lstat mtime is when the running system was
+# activated. A file newer than that holds something no rebuild has applied.
+# (A save that was later undone still counts; the question costs an "n".)
+tuning_pending() {
+    local built f answer
+    local pending=()
+    built="$(stat -c %Y /run/current-system)"
+    for f in "${tuning_files[@]}"; do
+        if (( $(stat -c %Y "$f") > built )); then pending+=("$f"); fi
+    done
+    ((${#pending[@]})) || return 0
+
+    echo
+    echo "Dashboard settings saved since the running system was built ($(date -d @"$built" '+%F %T')):"
+    for f in "${pending[@]}"; do
+        echo "  $f (changed $(date -r "$f" '+%F %T'))"
+        # The setting lines only, so the question is about something visible.
+        grep -E '^\s+[a-z]' "$f" | grep -v 'phpOptions = ' | sed 's/^ */      /' || true
+        if ! git -C "$live_dir" ls-files --error-unmatch "$f" >/dev/null 2>&1; then
+            echo "      NOT TRACKED in $live_dir's git - the rebuild cannot see it until added:"
+            echo "      sudo git -C $live_dir add $f"
+        fi
+    done
+    if ! $install; then
+        echo "Not applied. A nixos-rebuild switch applies them."
+        return 0
+    fi
+    if [[ ! -t 0 ]]; then
+        echo "No terminal to ask on - not rebuilding. Run sudo nixos-rebuild switch yourself." >&2
+        return 0
+    fi
+    read -r -p "Run nixos-rebuild switch to apply them? [y/N] " answer
+    if [[ "$answer" != "y" && "$answer" != "Y" ]]; then
+        echo "Not applied."
+        return 0
+    fi
+    sudo nixos-rebuild switch --flake "$live_dir#$host"
+    echo "Applied."
+}
+
 # --if-changed (how `just deploy` calls this): when every server file already
 # matches /etc/nixos byte for byte there is nothing to test or install, so
 # say so and stop - no evaluation, no build, no question.
@@ -59,6 +118,7 @@ if $if_changed; then
     done
     if $same; then
         echo "GLPI server module: same as $live_dir - nothing to install."
+        tuning_pending
         exit 0
     fi
     echo "GLPI server module: differs from $live_dir - testing it before anything is installed."
@@ -153,6 +213,9 @@ fi
 read -r -p "Apply this to $live_dir and switch? [y/N] " answer
 if [[ "$answer" != "y" && "$answer" != "Y" ]]; then
     echo "Not applied. Nothing was copied."
+    # The module was declined, but settings saved from the dashboard may
+    # still be waiting; they get their own question.
+    tuning_pending
     exit 0
 fi
 
