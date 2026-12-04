@@ -172,6 +172,10 @@ use dioxus::prelude::*;
 #[component]
 pub fn Rules() -> Element {
     let report = use_resource(|| async move { api::fetch_rules().await });
+    // Fetched once here and handed to both the collection cards and the
+    // audit panel: it already walks all eleven collections, so the cards get
+    // every collection's counts without a single extra GLPI request.
+    let audit = use_resource(|| async move { api::fetch_rule_audit().await });
 
     rsx! {
         match &*report.read_unchecked() {
@@ -192,9 +196,22 @@ pub fn Rules() -> Element {
             },
             Some(Ok(r)) => rsx! { RuleTiles { report: r.clone() } },
         }
-        // Outside the match: it has its own fetch, so it renders whether or
-        // not the tiles did.
-        super::rule_audit::RuleAudit {}
+        // Outside the match: the audit is its own fetch, so these render
+        // whether or not the tiles did.
+        CollectionCards {
+            audit: audit.read_unchecked().clone(),
+            // "Can refuse an import" is the one figure the audit does not
+            // carry; it comes from the tiles' report when that has loaded.
+            denies: match &*report.read_unchecked() {
+                Some(Ok(r)) => r
+                    .collections
+                    .iter()
+                    .map(|c| (c.rule_type.clone(), c.denies))
+                    .collect(),
+                _ => Vec::new(),
+            },
+        }
+        super::rule_audit::RuleAudit { audit: audit.read_unchecked().clone() }
         super::rule_runner::RuleRunner {}
     }
 }
@@ -502,23 +519,62 @@ fn RuleTiles(report: api::RulesReport) -> Element {
             }
         }
 
-        div { class: "max-w-prose space-y-2 text-sm text-base-content/70",
-            for c in report.collections.iter() {
-                p { key: "{c.rule_type}",
-                    span { class: "font-medium", "{c.name}: " }
-                    if c.total == 0 {
-                        "none."
-                    } else if c.denies > 0 {
-                        "{c.total} defined, {c.active} active, {c.denies} of which can refuse an import."
-                    } else {
-                        "{c.total} defined, {c.active} active."
+    }
+}
+
+/// Every collection GLPI's rule API serves, one card each: name, total and
+/// active, from the rule audit's response.
+///
+/// From the audit rather than the tiles' report because the audit already
+/// walks all eleven; the report walks six, and widening it would repeat five
+/// walks the page has already paid for. Nothing while the audit is loading
+/// or failed - the audit panel below says which.
+#[component]
+fn CollectionCards(
+    audit: Option<Result<Vec<api::RuleCollectionAudit>, api::ApiError>>,
+    /// (rule_type, rules that can refuse an import), from the tiles' report.
+    denies: Vec<(String, usize)>,
+) -> Element {
+    let Some(Ok(cols)) = audit else {
+        return rsx! {};
+    };
+    let denies_of = |t: &str| {
+        denies
+            .iter()
+            .find(|(rt, _)| rt == t)
+            .map(|(_, d)| *d)
+            .unwrap_or(0)
+    };
+
+    rsx! {
+        div { class: "mt-5 space-y-2 text-sm text-base-content/70",
+            // Side by side rather than one per line: short figures read as a
+            // row of tiles, and wrap rather than scroll on a narrow page.
+            div { class: "flex flex-wrap gap-2",
+                for c in cols.iter() {
+                    div {
+                        key: "{c.rule_type}",
+                        class: "min-w-44 flex-1 rounded-box border border-base-300 bg-base-100 px-3 py-2",
+                        div { class: "font-medium text-base-content", "{c.name}" }
+                        div {
+                            if c.error.is_some() {
+                                span { class: "text-warning", "not readable" }
+                            } else if c.total == 0 {
+                                "none"
+                            } else if denies_of(&c.rule_type) > 0 {
+                                "{c.total} defined, {c.active} active, {denies_of(&c.rule_type)} can refuse an import"
+                            } else {
+                                "{c.total} defined, {c.active} active"
+                            }
+                        }
                     }
                 }
             }
-            p { class: "text-xs text-base-content/60",
-                "Four of GLPI's nine collections, because each one costs a walk of its \
-                 rules. The other five - itemtype, entity, location, authorizations, \
-                 software category - are reachable the same way when something wants them."
+            p { class: "max-w-prose text-xs text-base-content/60",
+                "Every collection GLPI's rule API serves, counted by the Rule audit below; \
+                 the tiles above look at six of them in detail. GLPI's dictionary rules \
+                 (operating systems, software, printers) are not served by the rule API \
+                 at all, so they are not here."
             }
         }
     }

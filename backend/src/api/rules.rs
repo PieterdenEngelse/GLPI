@@ -3,11 +3,14 @@ use super::*;
 
 /// The rule collections this page tiles, counted.
 ///
-/// Four of GLPI's nine rather than all of them, because each one costs a walk
-/// of its rules: the three it calls business rules - RuleTicket, RuleChange,
-/// RuleProblem - and the import collection, which is the one the rest of this
-/// app is really about. The other five are reachable the same way if a tile
-/// ever wants them.
+/// Six of the eleven collections the v2.3 rule API serves
+/// (RuleController::getRuleCollections), rather than all of them, because each
+/// one costs a walk of its rules: the three GLPI calls business rules -
+/// RuleTicket, RuleChange, RuleProblem - plus Right, Asset and the import
+/// collection, which is the one the rest of this app is really about. The
+/// other five (DefineItemtype, ImportEntity, Location, MailCollector,
+/// SoftwareCategory) are walked by the rule audit (`rules_audit`). The
+/// dictionary rules are not served by the rule API at all.
 #[derive(serde::Serialize)]
 pub(super) struct RulesReport {
     /// False when GLPI did not serve the rule collections at all - an install

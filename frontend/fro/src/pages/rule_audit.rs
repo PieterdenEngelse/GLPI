@@ -90,12 +90,14 @@ fn kind_badge(kind: &str) -> (&str, &'static str) {
 }
 
 #[component]
-pub fn RuleAudit() -> Element {
-    let audit = use_resource(|| async move { api::fetch_rule_audit().await });
-
+pub fn RuleAudit(
+    /// Fetched once by the Rules page and shared with its collection cards,
+    /// so the eleven collection walks happen once per page load.
+    audit: Option<Result<Vec<api::RuleCollectionAudit>, api::ApiError>>,
+) -> Element {
     rsx! {
         div { class: "mt-5",
-            match &*audit.read_unchecked() {
+            match &audit {
                 None => rsx! {
                     div { class: "flex items-center gap-2 text-sm text-base-content/60",
                         span { class: "loading loading-spinner loading-sm" }
