@@ -4,7 +4,7 @@
 //! only when the backend runs with GLPI_INV_RULE_RUNNER_WRITES and a target
 //! status is configured.
 use crate::api;
-use crate::components::{FetchError, Panel};
+use crate::components::{FetchError, InfoButton, InfoLink, InfoSection, Panel};
 use dioxus::prelude::*;
 
 fn change_text(a: &api::RuleAction) -> String {
@@ -292,8 +292,23 @@ fn RestoreHookSwitch() -> Element {
 
     rsx! {
         div { class: "mt-5 border-t border-base-300 pt-3",
-            div { class: "mb-2 text-xs font-semibold uppercase tracking-wide text-base-content/60",
-                "Restore on return"
+            div { class: "mb-2 flex items-center gap-2",
+                span { class: "text-xs font-semibold uppercase tracking-wide text-base-content/60",
+                    "Restore on return"
+                }
+                InfoButton {
+                    title: "Restore on return".to_string(),
+                    body: "Puts a computer's status back when its agent reports again. GLPI's \
+                           stale-agents setting and this runner both set a stale status such as \
+                           Not reporting; neither ever undoes it, so a machine that comes back \
+                           keeps the label until someone changes it. This hook undoes it."
+                        .to_string(),
+                    sections: restore_hook_sections(),
+                    links: vec![
+                        InfoLink::new("Inventory settings", "Inventory/Configuration"),
+                        InfoLink::new("Statuses", "front/state.php"),
+                    ],
+                }
             }
             div { class: "mb-2 text-sm",
                 "When a computer marked stale gets a fresh inventory, put back the status it had \
@@ -360,4 +375,34 @@ fn RestoreHookSwitch() -> Element {
             }
         }
     }
+}
+
+fn restore_hook_sections() -> Vec<InfoSection> {
+    vec![
+        InfoSection::new(
+            "When it acts",
+            "Only on a fresh inventory - the update that stamps last_inventory_update - of \
+             a computer whose status is a stale one: the status GLPI's stale-agents setting \
+             applies, or the ids set here. A person editing the computer never triggers it.",
+        ),
+        InfoSection::new(
+            "What it restores",
+            "The status the computer had before, read from GLPI's own history \
+             (glpi_logs.old_id). If the history has no such change, it changes nothing - it \
+             never guesses. A status someone set by hand is locked by GLPI and left alone.",
+        ),
+        InfoSection::new(
+            "Where it runs",
+            "Inside GLPI, in the swcat plugin, through GLPI's own Computer::update(), so the \
+             change shows in the computer's history. An error is logged to \
+             files/_log/swcat.log and never interrupts the inventory. The plugin code ships \
+             with a NixOS rebuild; until then this says Not installed yet.",
+        ),
+        InfoSection::new(
+            "The switch",
+            "Off by default. It is one row in the plugin's own glpi_plugin_swcat_settings \
+             table, never GLPI's. The button needs the backend started with \
+             GLPI_INV_SWCAT_SETTINGS_WRITES=1; without it the state is shown read-only.",
+        ),
+    ]
 }
