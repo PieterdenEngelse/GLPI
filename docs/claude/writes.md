@@ -77,6 +77,15 @@ Nothing until 2026-11-15. Every write path, and the flag that gates it:
   (Agent.php:890). Its first version did not; nothing had been applied, and
   `glpi_lockedfields` held no states_id lock when this was fixed.
 
+- `POST /api/service/restart` — `GLPI_INV_SERVICE_RESTART` (2026-12-04) —
+  restarts this app's own unit, `systemctl --user --no-block restart
+  glpi-inv.service`, from the home page's restart link. It stops the process
+  answering, so the restart is scheduled a second after the 202 goes out; the
+  page then waits for a new main PID. Status and journal
+  (`GET /api/service/status`, `GET /api/service/journal`) only read and have
+  no flag. A dev backend's restart link restarts the INSTALLED service, not
+  itself; the page says so (`this_process`). Code: `backend/src/service.rs`.
+
 All flags are off by default, and a new write path gets a **new** flag rather
 than a widening of an existing one. `POST /api/mariadb/engine` and its
 `GLPI_INV_ENGINE_WRITES` existed for part of 2026-11-14 — see
