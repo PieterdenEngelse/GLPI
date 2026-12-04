@@ -62,6 +62,7 @@ pub mod session;
 pub mod sessions;
 pub mod sql_builder;
 pub mod sql_reports;
+pub mod swcat_settings;
 pub mod system_status;
 pub mod vargroup;
 

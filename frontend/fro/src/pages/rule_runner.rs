@@ -205,6 +205,8 @@ pub fn RuleRunner() -> Element {
                                 },
                             }
 
+                            RestoreHookSwitch {}
+
                             ActionLog { log: log.read_unchecked().clone() }
                         }
                     }
@@ -271,6 +273,90 @@ fn ActionLog(log: Option<Result<api::RuleActionLog, api::ApiError>>) -> Element 
                         }
                     }
                 },
+            }
+        }
+    }
+}
+
+/// The swcat plugin's restore hook: shown on, off or not installed, and
+/// switchable when the backend runs with GLPI_INV_SWCAT_SETTINGS_WRITES.
+///
+/// The hook itself runs inside GLPI (glpi-plugins/swcat/inc/status_restore.php):
+/// on a computer's fresh inventory it puts back the status a stale-agent
+/// action replaced, read from GLPI's own history.
+#[component]
+fn RestoreHookSwitch() -> Element {
+    let mut hook = use_resource(|| async move { api::fetch_restore_hook().await });
+    let mut busy = use_signal(|| false);
+    let mut error = use_signal(|| None::<String>);
+
+    rsx! {
+        div { class: "mt-5 border-t border-base-300 pt-3",
+            div { class: "mb-2 text-xs font-semibold uppercase tracking-wide text-base-content/60",
+                "Restore on return"
+            }
+            div { class: "mb-2 text-sm",
+                "When a computer marked stale gets a fresh inventory, put back the status it had \
+                 before - read from GLPI's own history, so nothing is guessed. Runs inside GLPI, \
+                 in the swcat plugin, for GLPI's stale-agents action and this runner alike."
+            }
+            match &*hook.read_unchecked() {
+                None => rsx! { span { class: "loading loading-spinner loading-sm" } },
+                Some(Err(e)) => rsx! { FetchError { error: e.clone() } },
+                Some(Ok(h)) if !h.settings.installed => rsx! {
+                    div { class: "alert alert-info text-sm",
+                        "Not installed yet: the swcat plugin code that has this hook ships with \
+                         the next NixOS rebuild. Until then there is nothing to switch."
+                    }
+                },
+                Some(Ok(h)) => {
+                    let on = h.settings.restore_status_on_inventory;
+                    let states = h.settings.restore_from_states.clone();
+                    let from = if states.is_empty() {
+                        "the status GLPI's stale-agents setting applies".to_string()
+                    } else {
+                        format!(
+                            "status id {}",
+                            states.iter().map(i64::to_string).collect::<Vec<_>>().join(", ")
+                        )
+                    };
+                    let writes = h.writes_enabled;
+                    rsx! {
+                        div { class: "flex flex-wrap items-center gap-3 text-sm",
+                            span {
+                                class: if on { "badge badge-success" } else { "badge badge-ghost" },
+                                if on { "on" } else { "off" }
+                            }
+                            span { class: "text-base-content/70", "Restores from: {from}" }
+                            if writes {
+                                button {
+                                    class: "btn btn-sm",
+                                    disabled: busy(),
+                                    onclick: move |_| {
+                                        let states = states.clone();
+                                        busy.set(true);
+                                        error.set(None);
+                                        spawn(async move {
+                                            if let Err(e) = api::set_restore_hook(!on, states).await {
+                                                error.set(Some(e));
+                                            }
+                                            busy.set(false);
+                                            hook.restart();
+                                        });
+                                    },
+                                    if on { "Switch off" } else { "Switch on" }
+                                }
+                            } else {
+                                span { class: "text-xs text-base-content/60",
+                                    "Read-only: this backend runs without GLPI_INV_SWCAT_SETTINGS_WRITES."
+                                }
+                            }
+                        }
+                        if let Some(e) = error() {
+                            div { class: "alert alert-error mt-2 text-sm", "{e}" }
+                        }
+                    }
+                }
             }
         }
     }

@@ -59,6 +59,7 @@ async fn main() -> Result<()> {
         report_writes: cfg.report_writes,
         sql_report_writes: cfg.sql_report_writes,
         rule_runner_writes: cfg.rule_runner_writes,
+        swcat_settings_writes: cfg.swcat_settings_writes,
         stale_agent_state: cfg.stale_agent_state,
         stale_agent_days: cfg.stale_agent_days,
         db_restart: cfg.db_restart,

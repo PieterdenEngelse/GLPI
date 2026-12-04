@@ -203,6 +203,13 @@ pub struct Config {
     /// Its own flag; the dry run needs none. See docs/claude/writes.md.
     pub rule_runner_writes: bool,
 
+    /// Whether the swcat plugin's settings may be written - today the switch
+    /// for its status-restore hook. Rows in glpi_plugin_swcat_settings, the
+    /// plugin's own table; the hook it switches changes GLPI data through
+    /// GLPI's own code. Its own flag: turning a hook on is a different act of
+    /// consent from saving a report. See docs/claude/writes.md.
+    pub swcat_settings_writes: bool,
+
     /// The status (`glpi_states.id`) the stale-agent rule sets. Unset means
     /// the rule has nowhere to go and cannot be applied, flag or not - this
     /// app does not invent a status in GLPI's dropdown.
@@ -299,6 +306,7 @@ impl Config {
             report_writes: enabled("GLPI_INV_REPORT_WRITES"),
             sql_report_writes: enabled("GLPI_INV_SQL_REPORT_WRITES"),
             rule_runner_writes: enabled("GLPI_INV_RULE_RUNNER_WRITES"),
+            swcat_settings_writes: enabled("GLPI_INV_SWCAT_SETTINGS_WRITES"),
             stale_agent_state: std::env::var("GLPI_INV_RULE_STALE_AGENT_STATE")
                 .ok()
                 .and_then(|v| v.trim().parse().ok())

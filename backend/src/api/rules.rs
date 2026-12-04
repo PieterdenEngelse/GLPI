@@ -313,3 +313,75 @@ pub(super) async fn rules(
         refused,
     }))
 }
+
+/// The swcat restore hook's switch, as the plugin's settings table holds it.
+/// Read-only. `installed: false` when the plugin code that reads it is not
+/// installed yet - the table is created by the plugin, never by this app.
+pub(super) async fn restore_hook_settings(
+    State(state): State<Arc<AppState>>,
+) -> axum::response::Response {
+    let Some(db) = state.db.as_ref() else {
+        return no_db();
+    };
+    match db.swcat_settings().await {
+        Ok(s) => Json(serde_json::json!({
+            "settings": s,
+            "writes_enabled": state.swcat_settings_writes,
+        }))
+        .into_response(),
+        Err(e) => db_error(&e),
+    }
+}
+
+#[derive(serde::Deserialize)]
+pub(super) struct RestoreHookInput {
+    enabled: bool,
+    #[serde(default)]
+    restore_from_states: Vec<i64>,
+}
+
+/// Switch the swcat restore hook on or off. Gated by
+/// GLPI_INV_SWCAT_SETTINGS_WRITES; writes only glpi_plugin_swcat_settings.
+pub(super) async fn set_restore_hook(
+    State(state): State<Arc<AppState>>,
+    Json(input): Json<RestoreHookInput>,
+) -> axum::response::Response {
+    let Some(db) = state.db.as_ref() else {
+        return no_db();
+    };
+    if !state.swcat_settings_writes {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({
+                "error": "The swcat settings are read-only in this backend. Start it with \
+                          GLPI_INV_SWCAT_SETTINGS_WRITES=1 to allow switching the hook.",
+            })),
+        )
+            .into_response();
+    }
+    match db
+        .set_swcat_restore(input.enabled, &input.restore_from_states)
+        .await
+    {
+        Ok(()) => {
+            tracing::info!(
+                "swcat restore hook set: enabled={} from_states={:?}",
+                input.enabled,
+                input.restore_from_states
+            );
+            match db.swcat_settings().await {
+                Ok(s) => Json(serde_json::json!({
+                    "settings": s,
+                    "writes_enabled": true,
+                }))
+                .into_response(),
+                Err(e) => db_error(&e),
+            }
+        }
+        Err(e) => (
+            StatusCode::CONFLICT,
+            Json(serde_json::json!({ "error": format!("{e:#}") })),
+        )
+            .into_response(),
+    }
+}

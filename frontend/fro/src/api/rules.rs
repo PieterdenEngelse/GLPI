@@ -240,3 +240,55 @@ pub async fn apply_stale_agent() -> Result<Vec<RuleApplyResult>, String> {
     }
     serde_json::from_str(&body).map_err(|e| e.to_string())
 }
+
+/// The swcat restore hook's switch. Mirrors backend
+/// `glpi::swcat_settings::SwcatSettings`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct SwcatSettings {
+    /// The plugin code that reads the switch is installed.
+    #[serde(default)]
+    pub installed: bool,
+    #[serde(default)]
+    pub restore_status_on_inventory: bool,
+    /// Empty = the plugin uses GLPI's own stale_agents_status.
+    #[serde(default)]
+    pub restore_from_states: Vec<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct RestoreHook {
+    pub settings: SwcatSettings,
+    /// GLPI_INV_SWCAT_SETTINGS_WRITES is on.
+    #[serde(default)]
+    pub writes_enabled: bool,
+}
+
+pub async fn fetch_restore_hook() -> Result<RestoreHook, ApiError> {
+    get_json::<RestoreHook>("/api/rules/restore-hook").await
+}
+
+/// Switches the hook. Returns the settings as stored afterwards.
+pub async fn set_restore_hook(
+    enabled: bool,
+    restore_from_states: Vec<i64>,
+) -> Result<RestoreHook, String> {
+    let r = reqwest::Client::new()
+        .post(api_url("/api/rules/restore-hook"))
+        .json(&serde_json::json!({
+            "enabled": enabled,
+            "restore_from_states": restore_from_states,
+        }))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    let status = r.status();
+    let body = r.text().await.map_err(|e| e.to_string())?;
+    if !status.is_success() {
+        let msg = serde_json::from_str::<serde_json::Value>(&body)
+            .ok()
+            .and_then(|v| v.get("error").and_then(|e| e.as_str()).map(str::to_string))
+            .unwrap_or_else(|| format!("{status}: {body}"));
+        return Err(msg);
+    }
+    serde_json::from_str(&body).map_err(|e| e.to_string())
+}

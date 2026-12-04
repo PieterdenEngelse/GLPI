@@ -86,6 +86,14 @@ Nothing until 2026-11-15. Every write path, and the flag that gates it:
   no flag. A dev backend's restart link restarts the INSTALLED service, not
   itself; the page says so (`this_process`). Code: `backend/src/service.rs`.
 
+- `POST /api/rules/restore-hook` — `GLPI_INV_SWCAT_SETTINGS_WRITES`
+  (2026-12-04) — switches swcat's status-restore hook: two rows
+  (`restore_status_on_inventory`, `restore_from_states`) in the plugin's own
+  `glpi_plugin_swcat_settings`, nothing else (`backend/src/glpi/swcat_settings.rs`).
+  Never creates that table: it is the plugin's, created by its new code on
+  install or first use, and a missing table answers 409 "not installed yet".
+  `GET` of the same path reads and has no flag.
+
 All flags are off by default, and a new write path gets a **new** flag rather
 than a widening of an existing one. `POST /api/mariadb/engine` and its
 `GLPI_INV_ENGINE_WRITES` existed for part of 2026-11-14 — see

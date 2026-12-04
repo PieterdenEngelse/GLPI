@@ -127,6 +127,8 @@ pub struct AppState {
 
     /// config::Config::rule_runner_writes, stale_agent_state, stale_agent_days.
     pub rule_runner_writes: bool,
+    /// config::Config::swcat_settings_writes.
+    pub swcat_settings_writes: bool,
     pub stale_agent_state: Option<i64>,
     pub stale_agent_days: i64,
 
@@ -231,6 +233,10 @@ pub fn router(state: Arc<AppState>) -> Router {
             post(stale_agent_apply),
         )
         .route("/api/rules/runner/log", get(rule_runner_log))
+        .route(
+            "/api/rules/restore-hook",
+            get(restore_hook_settings).post(set_restore_hook),
+        )
         .route("/api/hardware", get(hardware))
         .route("/api/software", get(software))
         .route("/api/network", get(network))
