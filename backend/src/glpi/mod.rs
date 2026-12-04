@@ -53,6 +53,7 @@ pub mod reports;
 pub mod rights;
 pub mod rsql;
 pub mod rule_audit;
+pub mod rule_log;
 pub mod rule_runner;
 pub mod sampler;
 pub mod schema_check;

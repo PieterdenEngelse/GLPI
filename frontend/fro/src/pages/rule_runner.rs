@@ -5,6 +5,15 @@ use crate::api;
 use crate::components::{FetchError, Panel};
 use dioxus::prelude::*;
 
+fn change_text(a: &api::RuleAction) -> String {
+    format!(
+        "{}: {} \u{2192} {}",
+        a.field,
+        a.old_value.as_deref().unwrap_or("(none)"),
+        a.new_value.as_deref().unwrap_or("")
+    )
+}
+
 fn computer_label(name: &Option<String>, id: i64) -> String {
     name.clone().unwrap_or_else(|| format!("computer {id}"))
 }
@@ -17,6 +26,7 @@ pub fn RuleRunner() -> Element {
     let mut armed = use_signal(|| false);
     let mut busy = use_signal(|| false);
     let mut results = use_signal(|| None::<Result<Vec<api::RuleApplyResult>, String>>);
+    let mut log = use_resource(|| async move { api::fetch_rule_action_log().await });
 
     rsx! {
         div { class: "mt-5",
@@ -137,6 +147,7 @@ pub fn RuleRunner() -> Element {
                                                 results.set(Some(r));
                                                 busy.set(false);
                                                 plan.restart();
+                                                log.restart();
                                             });
                                         },
                                         if busy() {
@@ -173,14 +184,81 @@ pub fn RuleRunner() -> Element {
                                                 class: if r.ok { "text-success" } else { "text-error" },
                                                 "{computer_label(&r.computer_name, r.computers_id)}: "
                                                 if r.ok { "status set" } else { "{r.error.clone().unwrap_or_default()}" }
+                                                if !r.logged {
+                                                    span { class: "ml-2 text-warning", "(not logged)" }
+                                                }
                                             }
                                         }
                                     }
                                 },
                             }
+
+                            ActionLog { log: log.read_unchecked().clone() }
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/// What the runner has changed, newest first, from glpi_inv.rule_actions.
+///
+/// The record GLPI does not keep: its history shows this app's user changed
+/// a status, never which rule did it or from what.
+#[component]
+fn ActionLog(log: Option<Result<api::RuleActionLog, api::ApiError>>) -> Element {
+    rsx! {
+        div { class: "mt-5 border-t border-base-300 pt-3",
+            div { class: "mb-2 text-xs font-semibold uppercase tracking-wide text-base-content/60",
+                "Action log"
+            }
+            match log {
+                None => rsx! {
+                    span { class: "loading loading-spinner loading-sm" }
+                },
+                Some(Err(e)) => rsx! { FetchError { error: e } },
+                Some(Ok(l)) if !l.configured => rsx! {
+                    div { class: "text-sm text-base-content/60",
+                        "No log: this backend has no database configured (GLPI_DB_URL), so \
+                         applied changes are recorded only in GLPI's own history."
+                    }
+                },
+                Some(Ok(l)) if l.actions.is_empty() => rsx! {
+                    div { class: "text-sm text-base-content/60", "Nothing applied yet." }
+                },
+                Some(Ok(l)) => rsx! {
+                    div { class: "overflow-x-auto",
+                        table { class: "table table-xs",
+                            thead {
+                                tr {
+                                    th { "When" }
+                                    th { "Item" }
+                                    th { "Change" }
+                                }
+                            }
+                            tbody {
+                                for a in l.actions.iter() {
+                                    tr { key: "{a.id}",
+                                        td { class: "whitespace-nowrap align-top",
+                                            div { "{a.at}" }
+                                            div { class: "text-base-content/60", "{a.rule}" }
+                                        }
+                                        td { class: "align-top",
+                                            "{computer_label(&a.item_name, a.items_id)}"
+                                        }
+                                        td { class: "align-top",
+                                            "{change_text(a)}"
+                                            if !a.ok {
+                                                div { class: "text-error", "failed: {a.error.clone().unwrap_or_default()}" }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
             }
         }
     }

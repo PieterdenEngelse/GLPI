@@ -129,6 +129,9 @@ pub struct ApplyResult {
     pub ok: bool,
     /// GLPI's message when it did not.
     pub error: Option<String>,
+    /// Written to glpi_inv.rule_actions. False when there is no database
+    /// configured or the write failed - the change itself still happened.
+    pub logged: bool,
 }
 
 #[cfg(test)]

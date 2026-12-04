@@ -497,11 +497,30 @@ pub(super) async fn stale_agent_plan(
 }
 
 /// Apply the stale-agent rule: set each pending computer's status through
-/// GLPI's API. Gated by GLPI_INV_RULE_RUNNER_WRITES.
+/// GLPI's API. Gated by GLPI_INV_RULE_RUNNER_WRITES. Every attempt is
+/// recorded in glpi_inv.rule_actions (glpi::rule_log).
 ///
 /// Re-plans from fresh GLPI data rather than taking a list from the browser,
 /// so it can only change what the rule matches at this moment, and skips
 /// computers already in the target status - a second run is a no-op.
+/// The rule runner's action log, newest first. Read-only.
+///
+/// `configured: false` when there is no database: "no log" and "nothing
+/// applied yet" are different answers and the page renders them apart.
+pub(super) async fn rule_runner_log(
+    State(state): State<Arc<AppState>>,
+) -> Result<impl IntoResponse, ApiError> {
+    let Some(db) = state.db.as_ref() else {
+        return Ok(Json(
+            serde_json::json!({ "configured": false, "actions": [] }),
+        ));
+    };
+    let actions = db.recent_rule_actions(100).await?;
+    Ok(Json(
+        serde_json::json!({ "configured": true, "actions": actions }),
+    ))
+}
+
 pub(super) async fn stale_agent_apply(
     State(state): State<Arc<AppState>>,
 ) -> axum::response::Response {
@@ -550,11 +569,44 @@ pub(super) async fn stale_agent_apply(
                 m.computers_id
             ),
         }
+        let error = outcome.err().map(|e| format!("{e:#}"));
+
+        // Failed attempts are logged too: "tried and GLPI refused" is part
+        // of what happened. A log that cannot be written does not undo or
+        // block the change - it already happened in GLPI - so the result
+        // says so instead, and the page shows it.
+        let logged = match state.db.as_ref() {
+            None => false,
+            Some(db) => match db
+                .log_rule_action(&crate::glpi::rule_log::NewAction {
+                    rule: crate::glpi::rule_runner::STALE_AGENT,
+                    itemtype: "Computer",
+                    items_id: m.computers_id,
+                    item_name: m.computer_name.as_deref(),
+                    field: "status",
+                    old_id: m.status_id,
+                    old_value: m.status_name.as_deref(),
+                    new_id: Some(target),
+                    new_value: plan.target_status_name.as_deref(),
+                    ok: error.is_none(),
+                    error: error.as_deref(),
+                })
+                .await
+            {
+                Ok(()) => true,
+                Err(e) => {
+                    tracing::warn!("rule stale-agent: action not logged: {e:#}");
+                    false
+                }
+            },
+        };
+
         results.push(crate::glpi::rule_runner::ApplyResult {
             computers_id: m.computers_id,
             computer_name: m.computer_name.clone(),
-            ok: outcome.is_ok(),
-            error: outcome.err().map(|e| format!("{e:#}")),
+            ok: error.is_none(),
+            error,
+            logged,
         });
     }
     Json(results).into_response()

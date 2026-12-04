@@ -47,6 +47,16 @@ Nothing until 2026-11-15. Every write path, and the flag that gates it:
   re-plans from fresh GLPI data and skips computers already in the target
   status. The dry run (`GET /api/rules/runner/stale-agent`) writes nothing
   and has no flag. Code: `backend/src/glpi/rule_runner.rs`.
+- `glpi_inv.rule_actions` — **no flag of its own** (2026-12-04). One row per
+  change the rule runner attempts (rule, item, field, old and new value with
+  ids, ok, GLPI's error), written by the apply above; read by
+  `GET /api/rules/runner/log`. The sampler's reasoning: this app's own
+  schema, never `glpi`, and it is written only by an apply that is already
+  flagged - a second switch would only allow changes to go unrecorded. The
+  table is created on first use, not at startup. A failed log write does not
+  block or undo the change (it already happened in GLPI); the apply result
+  says `logged: false` and the page shows it. Code:
+  `backend/src/glpi/rule_log.rs`.
 
 All flags are off by default, and a new write path gets a **new** flag rather
 than a widening of an existing one. `POST /api/mariadb/engine` and its

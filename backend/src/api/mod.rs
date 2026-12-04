@@ -221,6 +221,7 @@ pub fn router(state: Arc<AppState>) -> Router {
             "/api/rules/runner/stale-agent/apply",
             post(stale_agent_apply),
         )
+        .route("/api/rules/runner/log", get(rule_runner_log))
         .route("/api/hardware", get(hardware))
         .route("/api/software", get(software))
         .route("/api/network", get(network))

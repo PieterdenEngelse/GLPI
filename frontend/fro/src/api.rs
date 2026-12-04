@@ -2017,6 +2017,52 @@ pub struct RuleApplyResult {
     pub ok: bool,
     #[serde(default)]
     pub error: Option<String>,
+    /// Defaults to true so an older backend, which has no log, does not
+    /// raise a "not logged" warning on every row.
+    #[serde(default = "yes")]
+    pub logged: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// One row of glpi_inv.rule_actions. Mirrors backend `glpi::rule_log::Action`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct RuleAction {
+    #[serde(default)]
+    pub id: i64,
+    #[serde(default)]
+    pub at: String,
+    #[serde(default)]
+    pub rule: String,
+    #[serde(default)]
+    pub items_id: i64,
+    #[serde(default)]
+    pub item_name: Option<String>,
+    #[serde(default)]
+    pub field: String,
+    #[serde(default)]
+    pub old_value: Option<String>,
+    #[serde(default)]
+    pub new_value: Option<String>,
+    #[serde(default)]
+    pub ok: bool,
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct RuleActionLog {
+    /// False when the backend has no database: no log, not an empty one.
+    #[serde(default)]
+    pub configured: bool,
+    #[serde(default)]
+    pub actions: Vec<RuleAction>,
+}
+
+pub async fn fetch_rule_action_log() -> Result<RuleActionLog, ApiError> {
+    get_json::<RuleActionLog>("/api/rules/runner/log").await
 }
 
 pub async fn fetch_stale_agent_plan() -> Result<StaleAgentPlan, ApiError> {
