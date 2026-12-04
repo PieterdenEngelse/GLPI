@@ -65,3 +65,13 @@ function plugin_swcat_dashboard_cards($cards = null)
 
     return $cards;
 }
+
+/**
+ * ITEM_UPDATE on Computer: restore the status a stale-agent action set, once
+ * the agent reports again. Off unless switched on - see inc/status_restore.php.
+ */
+function plugin_swcat_computer_updated(Computer $computer): void
+{
+    require_once __DIR__ . '/inc/status_restore.php';
+    swcat_restore_status_on_inventory($computer);
+}

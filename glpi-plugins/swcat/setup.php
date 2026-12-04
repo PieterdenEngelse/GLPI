@@ -53,6 +53,13 @@ function plugin_init_swcat()
     $PLUGIN_HOOKS[\Glpi\Plugin\Hooks::DASHBOARD_CARDS]['swcat'] =
         'plugin_swcat_dashboard_cards';
 
+    // Restores a computer's status when its stale agent reports again.
+    // Registered always, cheap when off: one cached settings read per request,
+    // and only on Computer updates. See inc/status_restore.php.
+    $PLUGIN_HOOKS[\Glpi\Plugin\Hooks::ITEM_UPDATE]['swcat'] = [
+        'Computer' => 'plugin_swcat_computer_updated',
+    ];
+
     // Adds an entry to Tools > Reports, beside the eight built-ins.
     //
     // The key is the page path relative to this plugin directory, the value is
@@ -140,6 +147,10 @@ function plugin_swcat_install()
     require_once __DIR__ . '/inc/sql_report.php';
     swcat_sql_ensure_table($DB);
 
+    // Settings (the status-restore switch). Also created on first use.
+    require_once __DIR__ . '/inc/status_restore.php';
+    swcat_settings_ensure_table($DB);
+
     return true;
 }
 
@@ -158,6 +169,9 @@ function plugin_swcat_uninstall()
     // Discards every saved SQL report too.
     if ($DB->tableExists('glpi_plugin_swcat_sqlreports')) {
         $DB->doQuery("DROP TABLE `glpi_plugin_swcat_sqlreports`");
+    }
+    if ($DB->tableExists('glpi_plugin_swcat_settings')) {
+        $DB->doQuery("DROP TABLE `glpi_plugin_swcat_settings`");
     }
 
     return true;

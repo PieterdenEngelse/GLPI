@@ -1,6 +1,8 @@
-//! Rule runner panel on the Rules page: rules GLPI cannot express because
-//! their condition is about time. Dry run always; apply only when the backend
-//! runs with GLPI_INV_RULE_RUNNER_WRITES and a target status is configured.
+//! Rule runner panel on the Rules page: rules whose condition is about time.
+//! The stale-agent rule mirrors GLPI's own stale-agents setting (see
+//! backend glpi::rule_runner) and adds a dry run, apply-now and a log. Apply
+//! only when the backend runs with GLPI_INV_RULE_RUNNER_WRITES and a target
+//! status is configured.
 use crate::api;
 use crate::components::{FetchError, Panel};
 use dioxus::prelude::*;
@@ -54,13 +56,22 @@ pub fn RuleRunner() -> Element {
                                 p.matches.len(),
                                 if p.matches.len() == 1 { "" } else { "es" },
                             ),
-                            info: "Rules GLPI's own engine cannot express. GLPI runs rules only \
-                                   when an item is added or updated, and a silent agent sends \
-                                   nothing, so nothing in GLPI ever notices it went quiet. This \
-                                   rule checks from outside: every computer whose agent has \
-                                   been silent for the set number of days (or never reported) \
-                                   gets its Status set. The list is a dry run and changes \
-                                   nothing. Applying goes through GLPI's API as this app's \
+                            info: "Rules whose condition is about time, which GLPI's rule engine \
+                                   cannot express - it runs rules only when an item is added or \
+                                   updated. This one mirrors a GLPI feature that lives outside \
+                                   the rule engine: Administration > Inventory > stale agents, \
+                                   applied daily by the automatic action Cleanoldagents, can \
+                                   change the status of an asset whose agent has been silent \
+                                   for a set number of days. That setting is off on this install \
+                                   until someone sets its days. What this panel adds beside it: \
+                                   a dry run of which computers the rule matches now, an \
+                                   apply-now, and an action log - GLPI's task records its \
+                                   changes only in each item's history. If both are used, give \
+                                   them the same status and the same days; whichever acts first \
+                                   sets the status and the other finds the computer already \
+                                   done. Every computer whose agent has been silent for the set \
+                                   number of days (or never reported) is listed. The list is a \
+                                   dry run and changes nothing. Applying goes through GLPI's API as this app's \
                                    GLPI user, so the change shows in each computer's history \
                                    and is subject to that user's rights; it re-checks GLPI at \
                                    that moment rather than trusting this list, and skips \
@@ -69,8 +80,9 @@ pub fn RuleRunner() -> Element {
                                    started with GLPI_INV_RULE_RUNNER_WRITES=1 and \
                                    GLPI_INV_RULE_STALE_AGENT_STATE set to the id of a status \
                                    that exists in GLPI; GLPI_INV_RULE_STALE_AGENT_DAYS changes \
-                                   the threshold (default 7). A computer that starts reporting \
-                                   again keeps the status until someone changes it back."
+                                   the threshold (default 7). Neither this nor GLPI's setting \
+                                   restores the status when the agent reports again; the swcat \
+                                   plugin's restore hook does, when it is switched on."
                                 .to_string(),
 
                             div { class: "mb-3 text-sm",

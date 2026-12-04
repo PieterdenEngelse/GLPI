@@ -58,6 +58,25 @@ Nothing until 2026-11-15. Every write path, and the flag that gates it:
   says `logged: false` and the page shows it. Code:
   `backend/src/glpi/rule_log.rs`.
 
+- **swcat's status-restore hook** (`glpi-plugins/swcat/inc/status_restore.php`,
+  2026-12-04) — runs INSIDE GLPI on every Computer update, so its switch is
+  not a `GLPI_INV_*` variable but a row in the plugin's own
+  `glpi_plugin_swcat_settings`: `restore_status_on_inventory = '1'`; absent
+  = off. On an inventory submission (last_inventory_update stamped) of a
+  computer in a stale status (`restore_from_states`, else GLPI's
+  `stale_agents_status`) it restores the status before it, read from
+  `glpi_logs.old_id`; no history row, no change. Through `Computer::update()`
+  with `is_dynamic => 1`, never SQL. Any error is caught and logged to
+  `files/_log/swcat.log`; an inventory is never interrupted.
+- **Field locks — read before any write to an inventoried asset.** An update
+  of an `is_dynamic` asset that does not itself pass `is_dynamic` LOCKS every
+  field it changed (`CommonDBTM::manageLocks`, CommonDBTM.php:1913), and
+  `cleanLockeds` then silently drops every later dynamic update of that field
+  - inventory, GLPI's stale-agents task, the restore hook. The rule runner's
+  PATCH therefore sends `"is_dynamic": true`, as GLPI's own task does
+  (Agent.php:890). Its first version did not; nothing had been applied, and
+  `glpi_lockedfields` held no states_id lock when this was fixed.
+
 All flags are off by default, and a new write path gets a **new** flag rather
 than a widening of an existing one. `POST /api/mariadb/engine` and its
 `GLPI_INV_ENGINE_WRITES` existed for part of 2026-11-14 — see

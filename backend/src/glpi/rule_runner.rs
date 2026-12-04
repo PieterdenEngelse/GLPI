@@ -1,10 +1,22 @@
-//! Rule runner: rules GLPI's own engine cannot express, because their
-//! condition is about TIME rather than about an add or an update.
+//! Rule runner: rules whose condition is about TIME rather than about an add
+//! or an update, which GLPI's rule engine cannot express - its rules fire only
+//! when an item is added or updated (RuleAsset.php:41,
+//! RuleCommonITILObject.php:45).
 //!
-//! GLPI's rules fire only when an item is added or updated (RuleAsset.php:41,
-//! RuleCommonITILObject.php:45), so "an agent that has been silent for a week"
-//! is a condition nothing in GLPI ever evaluates: a silent agent sends nothing,
-//! so nothing updates, so no rule runs. This module evaluates it from outside.
+//! THE STALE-AGENT RULE DUPLICATES A GLPI FEATURE, deliberately. GLPI 12 has
+//! it built in, outside the rule engine: the daily automatic action
+//! `Cleanoldagents` (Agent::cronCleanoldagents, Agent.php:814) applies
+//! Administration > Inventory > stale agents - after `stale_agents_delay`
+//! days, action "Change the status" sets the linked asset's states_id
+//! (Agent.php:872), optionally only from listed statuses. An earlier version
+//! of this comment said nothing in GLPI evaluates a silent agent; that was
+//! wrong, and stated without reading the source.
+//!
+//! What this adds beside GLPI's: a dry run (which computers the next run will
+//! mark), an apply-now, and an action log (glpi::rule_log) - GLPI's task
+//! records its changes only in each item's history. Run both with the SAME
+//! status and the same days, and whichever acts first sets it while the other
+//! finds the computer already done.
 //!
 //! Two halves, kept apart on purpose:
 //! - **plan** - pure, read-only: which items match and what would change. The

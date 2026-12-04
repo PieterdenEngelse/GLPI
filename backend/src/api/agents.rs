@@ -555,7 +555,13 @@ pub(super) async fn stale_agent_apply(
             .glpi
             .patch(
                 &format!("Assets/Computer/{}", m.computers_id),
-                &serde_json::json!({ "status": target }),
+                // is_dynamic: true, as GLPI's own stale-agents task passes
+                // (Agent.php:890). Without it, CommonDBTM::manageLocks
+                // (CommonDBTM.php:1913) LOCKS states_id on an inventoried
+                // computer, and cleanLockeds then silently drops every later
+                // is_dynamic update of it - GLPI's task and swcat's restore
+                // hook alike. Writable on v2.3 (AssetController.php:677).
+                &serde_json::json!({ "status": target, "is_dynamic": true }),
             )
             .await;
         match &outcome {
