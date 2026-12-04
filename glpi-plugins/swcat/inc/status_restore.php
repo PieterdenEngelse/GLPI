@@ -43,8 +43,9 @@
 const SWCAT_SETTINGS_TABLE = 'glpi_plugin_swcat_settings';
 
 /**
- * Creates the settings table if it is missing. Also called from install, but
- * the plugin is already installed on this host, so the first use creates it.
+ * Creates the settings table if it is missing. Called from install, from
+ * plugin_init (every request, so it exists as soon as this code is loaded),
+ * and from swcat_setting() as a last resort.
  */
 function swcat_settings_ensure_table(DBmysql $DB): void
 {

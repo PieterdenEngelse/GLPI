@@ -320,8 +320,9 @@ fn RestoreHookSwitch() -> Element {
                 Some(Err(e)) => rsx! { FetchError { error: e.clone() } },
                 Some(Ok(h)) if !h.settings.installed => rsx! {
                     div { class: "alert alert-info text-sm",
-                        "Not installed yet: the swcat plugin code that has this hook ships with \
-                         the next NixOS rebuild. Until then there is nothing to switch."
+                        "Not available yet: the swcat plugin's settings table does not exist. \
+                         The plugin creates it on the first GLPI page load after its code is \
+                         installed (a NixOS rebuild) - open any GLPI page, then re-check here."
                     }
                 },
                 Some(Ok(h)) => {
@@ -396,7 +397,7 @@ fn restore_hook_sections() -> Vec<InfoSection> {
             "Inside GLPI, in the swcat plugin, through GLPI's own Computer::update(), so the \
              change shows in the computer's history. An error is logged to \
              files/_log/swcat.log and never interrupts the inventory. The plugin code ships \
-             with a NixOS rebuild; until then this says Not installed yet.",
+             with a NixOS rebuild; until its settings table exists this says Not available yet.",
         ),
         InfoSection::new(
             "The switch",

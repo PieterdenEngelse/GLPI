@@ -92,6 +92,33 @@ function plugin_init_swcat()
     foreach (plugin_swcat_saved_sql_reports() as $id => $label) {
         $PLUGIN_HOOKS['reports']['swcat']["report/sql.php?id={$id}"] = $label;
     }
+
+    // The settings table, on the first request after the plugin code lands.
+    // Without this it appeared only when the restore hook first ran - on the
+    // next computer update, often the next nightly inventory - and until then
+    // glpi-inv could only say "not installed" about code that was installed.
+    // install() creates it too, but this plugin is already installed here.
+    plugin_swcat_ensure_settings();
+}
+
+/**
+ * Creates glpi_plugin_swcat_settings if it is missing. One tableExists()
+ * per request when it exists; never throws, so no GLPI page can fail on it.
+ */
+function plugin_swcat_ensure_settings(): void
+{
+    /** @var DBmysql $DB */
+    global $DB;
+
+    if (!isset($DB) || !$DB->connected) {
+        return;
+    }
+    require_once __DIR__ . '/inc/status_restore.php';
+    try {
+        swcat_settings_ensure_table($DB);
+    } catch (\Throwable $e) {
+        // Same rule as the menu entries above: never take GLPI's pages down.
+    }
 }
 
 /**

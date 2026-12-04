@@ -91,7 +91,8 @@ Nothing until 2026-11-15. Every write path, and the flag that gates it:
   (`restore_status_on_inventory`, `restore_from_states`) in the plugin's own
   `glpi_plugin_swcat_settings`, nothing else (`backend/src/glpi/swcat_settings.rs`).
   Never creates that table: it is the plugin's, created by its new code on
-  install or first use, and a missing table answers 409 "not installed yet".
+  install and on the first GLPI request after its code lands, and a missing
+  table answers 409.
   `GET` of the same path reads and has no flag.
 
 All flags are off by default, and a new write path gets a **new** flag rather

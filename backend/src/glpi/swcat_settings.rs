@@ -8,8 +8,8 @@
 //! data, through GLPI's own `Computer::update()`; this only flips the switch.
 //! Gated on its own flag, GLPI_INV_SWCAT_SETTINGS_WRITES (docs/claude/writes.md).
 //!
-//! **This never creates the table.** The plugin does, on install and on first
-//! use of its new code. A missing table means the plugin code that reads it
+//! **This never creates the table.** The plugin does: on install, and on the
+//! first GLPI request after its new code lands (plugin_swcat_ensure_settings). A missing table means the plugin code that reads it
 //! is not installed yet (it ships with a NixOS rebuild), and a switch written
 //! into a table this app made would sit there with nothing honouring it - the
 //! page says "not installed" instead.
@@ -94,8 +94,9 @@ impl Db {
     pub async fn set_swcat_restore(&self, enabled: bool, from_states: &[i64]) -> Result<()> {
         if !self.swcat_settings().await?.installed {
             anyhow::bail!(
-                "{TABLE} does not exist: the swcat plugin code that reads it is not \
-                 installed yet. It ships with the next NixOS rebuild."
+                "{TABLE} does not exist yet. The swcat plugin creates it on the first \
+                 GLPI page load after its code is installed (a NixOS rebuild): open any \
+                 GLPI page and try again."
             );
         }
         let mut conn = self
