@@ -40,6 +40,9 @@ pub struct Computer {
     #[serde(rename = "type")]
     pub kind: Option<Named>,
     pub entity: Option<Named>,
+    /// The asset's status (`states_id`), as v2.3 serves it.
+    #[serde(default)]
+    pub status: Option<Named>,
 }
 
 /// A computer plus the two judgements this app adds.
@@ -110,6 +113,7 @@ mod tests {
             model: None,
             kind: None,
             entity: None,
+            status: None,
         }
     }
 

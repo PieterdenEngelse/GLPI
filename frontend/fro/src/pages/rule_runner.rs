@@ -1,0 +1,187 @@
+//! Rule runner panel on the Rules page: rules GLPI cannot express because
+//! their condition is about time. Dry run always; apply only when the backend
+//! runs with GLPI_INV_RULE_RUNNER_WRITES and a target status is configured.
+use crate::api;
+use crate::components::{FetchError, Panel};
+use dioxus::prelude::*;
+
+fn computer_label(name: &Option<String>, id: i64) -> String {
+    name.clone().unwrap_or_else(|| format!("computer {id}"))
+}
+
+#[component]
+pub fn RuleRunner() -> Element {
+    let mut plan = use_resource(|| async move { api::fetch_stale_agent_plan().await });
+    // Two-step apply: the first click arms, the second sends. No browser
+    // dialog - those block the page.
+    let mut armed = use_signal(|| false);
+    let mut busy = use_signal(|| false);
+    let mut results = use_signal(|| None::<Result<Vec<api::RuleApplyResult>, String>>);
+
+    rsx! {
+        div { class: "mt-5",
+            match &*plan.read_unchecked() {
+                None => rsx! {
+                    div { class: "flex items-center gap-2 text-sm text-base-content/60",
+                        span { class: "loading loading-spinner loading-sm" }
+                        "Planning the stale-agent rule\u{2026}"
+                    }
+                },
+                Some(Err(e)) => rsx! { FetchError { error: e.clone() } },
+                Some(Ok(p)) => {
+                    let pending = p.matches.iter().filter(|m| !m.already_done).count();
+                    let target = match (&p.target_status_name, p.target_status_id) {
+                        (Some(n), _) => format!("\u{201c}{n}\u{201d}"),
+                        (None, Some(id)) => format!("status {id}"),
+                        (None, None) => "a status (not configured)".to_string(),
+                    };
+                    let can_apply = p.writes_enabled && p.problem.is_none() && pending > 0;
+                    rsx! {
+                        Panel {
+                            title: "Rule runner".to_string(),
+                            subtitle: format!(
+                                "Stale agent \u{2192} status \u{b7} {} match{}, {pending} to change",
+                                p.matches.len(),
+                                if p.matches.len() == 1 { "" } else { "es" },
+                            ),
+                            info: "Rules GLPI's own engine cannot express. GLPI runs rules only \
+                                   when an item is added or updated, and a silent agent sends \
+                                   nothing, so nothing in GLPI ever notices it went quiet. This \
+                                   rule checks from outside: every computer whose agent has \
+                                   been silent for the set number of days (or never reported) \
+                                   gets its Status set. The list is a dry run and changes \
+                                   nothing. Applying goes through GLPI's API as this app's \
+                                   GLPI user, so the change shows in each computer's history \
+                                   and is subject to that user's rights; it re-checks GLPI at \
+                                   that moment rather than trusting this list, and skips \
+                                   computers already in the target status, so running it twice \
+                                   changes nothing the second time. Applying needs the backend \
+                                   started with GLPI_INV_RULE_RUNNER_WRITES=1 and \
+                                   GLPI_INV_RULE_STALE_AGENT_STATE set to the id of a status \
+                                   that exists in GLPI; GLPI_INV_RULE_STALE_AGENT_DAYS changes \
+                                   the threshold (default 7). A computer that starts reporting \
+                                   again keeps the status until someone changes it back."
+                                .to_string(),
+
+                            div { class: "mb-3 text-sm",
+                                "When an agent has been silent for "
+                                span { class: "font-semibold", "{p.days} days" }
+                                " or longer, set its computer's Status to "
+                                span { class: "font-semibold", "{target}" }
+                                "."
+                            }
+
+                            if let Some(problem) = &p.problem {
+                                div { class: "alert alert-info mb-3 text-sm", "{problem}" }
+                            }
+
+                            if p.matches.is_empty() {
+                                div { class: "text-sm text-base-content/70",
+                                    "No agent has been silent that long. Nothing would change."
+                                }
+                            } else {
+                                div { class: "overflow-x-auto mb-3",
+                                    table { class: "table table-sm",
+                                        thead {
+                                            tr {
+                                                th { "Computer" }
+                                                th { "Silent" }
+                                                th { "Status now" }
+                                            }
+                                        }
+                                        tbody {
+                                            for m in p.matches.iter() {
+                                                tr { key: "{m.computers_id}",
+                                                    class: if m.already_done { "opacity-50" } else { "" },
+                                                    td {
+                                                        div { class: "font-medium",
+                                                            "{computer_label(&m.computer_name, m.computers_id)}"
+                                                        }
+                                                        div { class: "font-mono text-xs text-base-content/60",
+                                                            "{m.agent_name.clone().unwrap_or_default()}"
+                                                        }
+                                                    }
+                                                    td { class: "whitespace-nowrap",
+                                                        match m.days_silent {
+                                                            Some(d) => format!("{d} days"),
+                                                            None => "never reported".to_string(),
+                                                        }
+                                                    }
+                                                    td {
+                                                        {m.status_name.clone().unwrap_or_else(|| "(none)".to_string())}
+                                                        if m.already_done {
+                                                            span { class: "ml-2 text-xs text-base-content/60", "already set" }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            div { class: "flex flex-wrap items-center gap-3",
+                                if can_apply {
+                                    button {
+                                        class: if armed() { "btn btn-sm btn-warning" } else { "btn btn-sm" },
+                                        disabled: busy(),
+                                        onclick: move |_| {
+                                            if !armed() {
+                                                armed.set(true);
+                                                return;
+                                            }
+                                            armed.set(false);
+                                            busy.set(true);
+                                            spawn(async move {
+                                                let r = api::apply_stale_agent().await;
+                                                results.set(Some(r));
+                                                busy.set(false);
+                                                plan.restart();
+                                            });
+                                        },
+                                        if busy() {
+                                            "Applying\u{2026}"
+                                        } else if armed() {
+                                            "Confirm: change {pending} computer(s)"
+                                        } else {
+                                            "Apply to {pending} computer(s)"
+                                        }
+                                    }
+                                    if armed() {
+                                        button { class: "btn btn-sm btn-ghost", onclick: move |_| armed.set(false), "Cancel" }
+                                    }
+                                } else if !p.writes_enabled {
+                                    span { class: "text-xs text-base-content/60",
+                                        "Dry run only: this backend runs without GLPI_INV_RULE_RUNNER_WRITES."
+                                    }
+                                }
+                                button { class: "btn btn-sm btn-ghost", onclick: move |_| plan.restart(), "Re-check" }
+                            }
+
+                            match &*results.read() {
+                                None => rsx! {},
+                                Some(Err(e)) => rsx! {
+                                    div { class: "alert alert-error mt-3 text-sm", "Not applied: {e}" }
+                                },
+                                Some(Ok(rs)) => rsx! {
+                                    div { class: "mt-3 text-sm",
+                                        if rs.is_empty() {
+                                            "Nothing to change."
+                                        }
+                                        for r in rs.iter() {
+                                            div { key: "{r.computers_id}",
+                                                class: if r.ok { "text-success" } else { "text-error" },
+                                                "{computer_label(&r.computer_name, r.computers_id)}: "
+                                                if r.ok { "status set" } else { "{r.error.clone().unwrap_or_default()}" }
+                                            }
+                                        }
+                                    }
+                                },
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

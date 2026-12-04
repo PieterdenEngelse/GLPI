@@ -192,6 +192,22 @@ pub struct Config {
     /// Previewing needs no flag: it writes nothing.
     pub sql_report_writes: bool,
 
+    /// Whether the rule runner may apply its rules - the first write path
+    /// that changes GLPI's own asset data rather than a table this app or
+    /// its plugin owns. Through the v2.3 API only (`Glpi::patch`), never SQL.
+    /// Its own flag; the dry run needs none. See docs/claude/writes.md.
+    pub rule_runner_writes: bool,
+
+    /// The status (`glpi_states.id`) the stale-agent rule sets. Unset means
+    /// the rule has nowhere to go and cannot be applied, flag or not - this
+    /// app does not invent a status in GLPI's dropdown.
+    pub stale_agent_state: Option<i64>,
+
+    /// Days of silence before the stale-agent rule matches. Default 7: well
+    /// past the 26 hours the Agents page calls stale, so a machine that is
+    /// off for a long weekend is not relabelled.
+    pub stale_agent_days: i64,
+
     /// The file MariaDB replays at startup, when one is configured.
     ///
     /// Absent by default, and the panel then says a change lasts until the
@@ -276,6 +292,16 @@ impl Config {
                 .filter(|s| !s.trim().is_empty()),
             report_writes: enabled("GLPI_INV_REPORT_WRITES"),
             sql_report_writes: enabled("GLPI_INV_SQL_REPORT_WRITES"),
+            rule_runner_writes: enabled("GLPI_INV_RULE_RUNNER_WRITES"),
+            stale_agent_state: std::env::var("GLPI_INV_RULE_STALE_AGENT_STATE")
+                .ok()
+                .and_then(|v| v.trim().parse().ok())
+                .filter(|id: &i64| *id > 0),
+            stale_agent_days: std::env::var("GLPI_INV_RULE_STALE_AGENT_DAYS")
+                .ok()
+                .and_then(|v| v.trim().parse().ok())
+                .filter(|d: &i64| *d > 0)
+                .unwrap_or(7),
             innodb_writes: enabled("GLPI_INV_INNODB_WRITES"),
             variable_writes: enabled("GLPI_INV_VARIABLE_WRITES"),
         })

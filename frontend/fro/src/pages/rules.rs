@@ -195,6 +195,7 @@ pub fn Rules() -> Element {
         // Outside the match: it has its own fetch, so it renders whether or
         // not the tiles did.
         super::rule_audit::RuleAudit {}
+        super::rule_runner::RuleRunner {}
     }
 }
 

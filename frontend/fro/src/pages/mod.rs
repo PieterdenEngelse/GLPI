@@ -14,6 +14,7 @@ pub mod php;
 pub mod reports;
 pub mod rights;
 pub mod rule_audit;
+pub mod rule_runner;
 pub mod rules;
 pub mod screens;
 pub mod sec;

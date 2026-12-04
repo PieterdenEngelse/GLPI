@@ -53,6 +53,7 @@ pub mod reports;
 pub mod rights;
 pub mod rsql;
 pub mod rule_audit;
+pub mod rule_runner;
 pub mod sampler;
 pub mod schema_check;
 pub mod schema_map;
@@ -326,6 +327,47 @@ impl Client {
     /// Non-collection paths are unaffected. `/session` ignores the parameters
     /// and returns no `Content-Range`, which is how this tells the two apart -
     /// verified, not assumed.
+    /// PATCH one object on v2.3 - the only write this client makes into GLPI.
+    ///
+    /// Through the API and never SQL, so GLPI's own `update()` runs: history,
+    /// rights and notifications all apply (ResourceAccessor::updateBySchema,
+    /// which checks `can($id, UPDATE)` first). Callers gate it behind their
+    /// own GLPI_INV_* flag; this method does not check one.
+    ///
+    /// The same single 401 retry as `fetch`, for the same reason. A PATCH is
+    /// safe to repeat: it sets values, it does not add anything.
+    pub async fn patch(&self, path: &str, body: &serde_json::Value) -> Result<()> {
+        let url = format!(
+            "{}/api.php/{}/{}",
+            self.base,
+            HL_DEFAULT.trim_matches('/'),
+            path.trim_start_matches('/')
+        );
+        let send = |token: String| {
+            self.http
+                .patch(&url)
+                .bearer_auth(token)
+                .header("Accept", "application/json")
+                .json(body)
+                .send()
+        };
+        let mut res = send(self.token().await?)
+            .await
+            .with_context(|| format!("PATCH {url}"))?;
+        if res.status() == reqwest::StatusCode::UNAUTHORIZED {
+            self.invalidate_token().await;
+            res = send(self.token().await?)
+                .await
+                .with_context(|| format!("PATCH {url}"))?;
+        }
+        let status = res.status();
+        if !status.is_success() {
+            let text = res.text().await.unwrap_or_default();
+            bail!("GLPI PATCH {url} returned {status}: {text}");
+        }
+        Ok(())
+    }
+
     pub async fn get(&self, path: &str) -> Result<serde_json::Value> {
         self.get_at(HL_DEFAULT, path).await
     }

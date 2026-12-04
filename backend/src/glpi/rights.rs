@@ -516,7 +516,7 @@ pub struct ProfileRights {
 /// One call this app makes to GLPI, and the rights it depends on.
 ///
 /// This is the app describing itself, not a fact read out of GLPI: the call
-/// list is `glpi.get(..)` and `legacy.get(..)` in api/mod.rs. What IS read out
+/// list is `glpi.get(..)` and `legacy.get(..)` in api/. What IS read out
 /// of GLPI 11.0.12 is which right each call needs, and that chain is worth
 /// recording because none of it is guessable from the endpoint name:
 ///
@@ -603,7 +603,7 @@ const READ: i64 = 1;
 /// Every GLPI call this app makes.
 ///
 /// Hand-maintained deliberately, and the only honest way round: it is this
-/// app's own behaviour, so no API can report it. Adding a call to api/mod.rs
+/// app's own behaviour, so no API can report it. Adding a call to api/
 /// without adding it here leaves the page understating what the app needs -
 /// which is why it sits beside the rights code rather than in api/mod.rs,
 /// where it would read as documentation.
@@ -653,7 +653,7 @@ pub fn api_calls() -> Vec<ApiCall> {
         ),
         // Added once the Security page began reading it. This list is
         // hand-maintained, so this is exactly the drift the module doc warns
-        // about: it was found by grepping every glpi.get in api/mod.rs
+        // about: it was found by grepping every glpi.get in api/
         // against this list, not by anything failing. The right it needs was
         // already required elsewhere, so nothing was broken - the page was
         // simply understating what the app asks for.
@@ -684,7 +684,7 @@ pub fn api_calls() -> Vec<ApiCall> {
         ),
         // Both of these are read twice over: once to build this page, once by
         // the authorizations handler. Verified against the call sites in
-        // api/mod.rs, not assumed from their names.
+        // api/, not assumed from their names.
         call(
             "Profile",
             "v1",

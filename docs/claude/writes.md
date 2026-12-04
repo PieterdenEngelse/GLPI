@@ -36,6 +36,18 @@ Nothing until 2026-11-15. Every write path, and the flag that gates it:
   already write, so it is not a widening. What it adds is keeping the id,
   and with it the GLPI menu entry and links to the report.
 
+- `POST /api/rules/runner/stale-agent/apply` — `GLPI_INV_RULE_RUNNER_WRITES`
+  (2026-12-04) — **the first write into GLPI's own asset data.** Sets the
+  Status of computers whose agent has been silent for
+  `GLPI_INV_RULE_STALE_AGENT_DAYS` days (default 7) to
+  `GLPI_INV_RULE_STALE_AGENT_STATE` (a `glpi_states` id; unset = cannot
+  apply). Through the v2.3 API only (`Glpi::patch`, PATCH
+  `Assets/Computer/{id}`), never SQL, so GLPI's own `update()` runs and the
+  change is in the computer's history under this app's GLPI user. The apply
+  re-plans from fresh GLPI data and skips computers already in the target
+  status. The dry run (`GET /api/rules/runner/stale-agent`) writes nothing
+  and has no flag. Code: `backend/src/glpi/rule_runner.rs`.
+
 All flags are off by default, and a new write path gets a **new** flag rather
 than a widening of an existing one. `POST /api/mariadb/engine` and its
 `GLPI_INV_ENGINE_WRITES` existed for part of 2026-11-14 — see

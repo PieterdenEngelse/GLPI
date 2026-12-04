@@ -1971,6 +1971,78 @@ pub async fn fetch_rule_audit() -> Result<Vec<RuleCollectionAudit>, ApiError> {
     get_json::<Vec<RuleCollectionAudit>>("/api/rules/audit").await
 }
 
+/// One computer the stale-agent rule matches. Mirrors backend
+/// `glpi::rule_runner::StaleAgentMatch`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct StaleAgentMatch {
+    #[serde(default)]
+    pub computers_id: i64,
+    #[serde(default)]
+    pub computer_name: Option<String>,
+    #[serde(default)]
+    pub agent_name: Option<String>,
+    #[serde(default)]
+    pub days_silent: Option<i64>,
+    #[serde(default)]
+    pub status_name: Option<String>,
+    #[serde(default)]
+    pub already_done: bool,
+}
+
+/// Mirrors backend `glpi::rule_runner::StaleAgentPlan`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct StaleAgentPlan {
+    #[serde(default)]
+    pub days: i64,
+    #[serde(default)]
+    pub target_status_id: Option<i64>,
+    #[serde(default)]
+    pub target_status_name: Option<String>,
+    #[serde(default)]
+    pub problem: Option<String>,
+    #[serde(default)]
+    pub writes_enabled: bool,
+    #[serde(default)]
+    pub matches: Vec<StaleAgentMatch>,
+}
+
+/// Mirrors backend `glpi::rule_runner::ApplyResult`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct RuleApplyResult {
+    #[serde(default)]
+    pub computers_id: i64,
+    #[serde(default)]
+    pub computer_name: Option<String>,
+    #[serde(default)]
+    pub ok: bool,
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
+pub async fn fetch_stale_agent_plan() -> Result<StaleAgentPlan, ApiError> {
+    get_json::<StaleAgentPlan>("/api/rules/runner/stale-agent").await
+}
+
+/// Applies the stale-agent rule. The backend re-plans from fresh data, so
+/// nothing is sent but the request itself.
+pub async fn apply_stale_agent() -> Result<Vec<RuleApplyResult>, String> {
+    let r = reqwest::Client::new()
+        .post(api_url("/api/rules/runner/stale-agent/apply"))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    let status = r.status();
+    let body = r.text().await.map_err(|e| e.to_string())?;
+    if !status.is_success() {
+        let msg = serde_json::from_str::<serde_json::Value>(&body)
+            .ok()
+            .and_then(|v| v.get("error").and_then(|e| e.as_str()).map(str::to_string))
+            .unwrap_or_else(|| format!("{status}: {body}"));
+        return Err(msg);
+    }
+    serde_json::from_str(&body).map_err(|e| e.to_string())
+}
+
 pub async fn fetch_attributes() -> Result<AttributesReport, ApiError> {
     get_json::<AttributesReport>("/api/mariadb/attributes").await
 }
