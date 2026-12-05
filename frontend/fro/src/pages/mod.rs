@@ -1,4 +1,5 @@
 pub mod about;
+pub mod admin;
 pub mod agents;
 pub mod computers;
 pub mod db;
@@ -23,6 +24,7 @@ pub mod status;
 pub mod templates;
 
 pub use about::About;
+pub use admin::Admin;
 pub use agents::Agents;
 pub use computers::Computers;
 pub use db::Db;

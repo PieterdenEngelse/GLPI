@@ -122,6 +122,11 @@ pub fn destinations() -> Vec<Dest> {
             in_header: true,
         },
         Dest {
+            route: Route::Admin {},
+            label: "Admin",
+            in_header: true,
+        },
+        Dest {
             route: Route::Screens {
                 tab: String::new(),
                 sub: String::new(),
@@ -142,11 +147,6 @@ pub fn destinations() -> Vec<Dest> {
         Dest {
             route: Route::Rights { tab: String::new() },
             label: "Rights",
-            in_header: true,
-        },
-        Dest {
-            route: Route::Rules {},
-            label: "Rules",
             in_header: true,
         },
         Dest {
@@ -221,6 +221,8 @@ pub fn is_active(dest: &Route, current: &Route) -> bool {
         // /netw - without this, following that link leaves the nav with
         // nothing highlighted.
         Route::Netw {} => matches!(current, Route::Netw {} | Route::NetwProxy {}),
+        // Rules lives under Admin, so Admin stays lit on it.
+        Route::Admin {} => matches!(current, Route::Admin {} | Route::Rules {}),
         Route::Inv {} => matches!(
             current,
             Route::Inv {}
@@ -280,6 +282,11 @@ pub fn children(current: &Route) -> Vec<Node> {
                 }
             })
             .collect(),
+        Route::Admin {} | Route::Rules {} => vec![leaf(
+            Route::Rules {},
+            "Rules",
+            matches!(current, Route::Rules {}),
+        )],
         Route::Rights { tab } => tabs_of(&RIGHTS_TABS, tab, |name| Route::Rights {
             tab: name.to_string(),
         }),

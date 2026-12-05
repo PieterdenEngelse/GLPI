@@ -1,5 +1,5 @@
-//! The front door: where everything is, and the one setting people arrive
-//! asking about.
+//! The front door: where everything is. The logout settings that used to
+//! sit here are behind the Admin page's `logout` link now.
 //!
 //! `/` used to be the Agents table. That made the landing page the answer to
 //! one question - which agents stopped reporting - at a point where the app
@@ -14,7 +14,7 @@
 //! each tile lives here, because it belongs to this page and nothing else
 //! renders it.
 use crate::app::Route;
-use crate::components::{nav, LogoutTile, ServiceLinks};
+use crate::components::{nav, ServiceLinks};
 use dioxus::prelude::*;
 use dioxus_router::Link;
 
@@ -59,11 +59,6 @@ pub fn Home() -> Element {
                     blurb: blurb(&Route::About {}),
                 }
             }
-
-            // The logout settings. On the home page and not on a page of
-            // their own: five rows, three of them read-only, answering a
-            // question people arrive with rather than go looking for.
-            LogoutTile {}
         }
     }
 }
@@ -97,6 +92,7 @@ fn blurb(route: &Route) -> &'static str {
         Route::Agents {} => "Which inventory agents have stopped reporting. The reason this app exists.",
         Route::Computers {} => "Every machine GLPI holds, and which of them no agent speaks for.",
         Route::Status {} => "The GLPI identity this app reads with, and what it is allowed to see.",
+        Route::Admin {} => "Administration: users and groups, GLPI's rules, and the logout settings.",
         Route::Screens { .. } => "GLPI's own screens: custom fields, definitions, rights, and how to change them.",
         Route::TemplateRow {} | Route::TemplateValues {} | Route::TemplateForm {}
         | Route::TemplateMessage {} => "The four different things GLPI calls a template.",

@@ -49,7 +49,7 @@ pub fn Db(tab: String, sub: String) -> Element {
 
     // Names, not indices, so a reordered strip cannot change what an existing
     // link points at. Unknown or absent is Overview, never an error.
-    // "rules" is gone: it is the Rules page now (/rules). An old
+    // "rules" is gone: it is the Rules page now (/admin/rules). An old
     // ?tab=rules link lands on Overview, like any unknown tab.
     const TABS: [&str; 5] = ["overview", "db-read", "api-read", "maria", "vars"];
     let at = TABS.iter().position(|t| *t == tab).unwrap_or(0);

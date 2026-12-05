@@ -4,7 +4,8 @@
 //! app is a page because the subject is large - 484 variables, sixteen nginx
 //! directives. This is five rows, three of which are read-only, and the
 //! question it answers ("why am I logged out after twenty minutes") is the
-//! kind someone arrives at the front door with.
+//! kind someone arrives at the front door with. It was on the home page; it
+//! now opens from the `logout` link on the Admin page.
 //!
 //! WHY THE ROWS LOOK DIFFERENT FROM EACH OTHER. They are owned by three
 //! different things, and the row says which:

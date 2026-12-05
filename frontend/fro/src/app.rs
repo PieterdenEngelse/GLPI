@@ -10,7 +10,7 @@
 //! before the router ever ran.
 use crate::components::{GlobalErrorBar, Header, Sidebar, SidebarOpen};
 use crate::pages::{
-    About, Agents, Computers, Db, Home, Inv, InvGeneral, InvHardware, InvIcons, InvNetwork,
+    About, Admin, Agents, Computers, Db, Home, Inv, InvGeneral, InvHardware, InvIcons, InvNetwork,
     InvRefused, InvSoftware, Logs, Netw, NetwProxy, PageNotFound, Perf, PerfHistory, PerfNginx,
     PerfPhp, Php, Reports, Rights, Rules, Screens, Sec, Setup, Status, TemplateForm,
     TemplateMessage, TemplateRow, TemplateValues,
@@ -37,6 +37,9 @@ pub enum Route {
         Computers {},
         #[route("/status")]
         Status {},
+        // After Status, matching the header.
+        #[route("/admin")]
+        Admin {},
         // Tab and sub-tab in the URL, same reasoning as /db: the sidebar can
         // only link to a view the URL names, and the How-to tab's two halves
         // are worth linking to - a panel on one sends the reader to the other.
@@ -75,8 +78,9 @@ pub enum Route {
         InvIcons {},
         #[route("/rights?:tab")]
         Rights { tab: String },
-        // After Rights, matching the header. Was DB's rules tab.
-        #[route("/rules")]
+        // Under Admin, reached from its Rules tile. Was DB's rules tab,
+        // then a header page of its own.
+        #[route("/admin/rules")]
         Rules {},
         // Two arguments: the page strip and the one strip inside it. The
         // sub-strips on Maria and api-read are in different tabs, so they
@@ -158,6 +162,7 @@ impl Route {
             Route::Agents {} => "Agents",
             Route::Computers {} => "Computers",
             Route::Status {} => "Status",
+            Route::Admin {} => "Admin",
             Route::Screens { .. } => "Screens",
             Route::TemplateRow {} => "Flagged row",
             Route::TemplateValues {} => "Template values",
