@@ -52,7 +52,15 @@ pub fn Header() -> Element {
             // the light's info modal is one. That is the bug removed from this
             // header's own class list a few lines above; re-introducing it one
             // element lower would be the same defect in a new place.
-            div { class: "flex min-w-0 flex-1 items-center gap-3",
+            //
+            // min-w-max, not min-w-0: the tab strip is shrink-0 and never
+            // scrolls, so a left column allowed to be narrower than it let the
+            // tabs spill over the light and its info button once a page was
+            // added. Now the column is never narrower than its tabs: while
+            // they fit in the left third both flanks stay equal and the light
+            // stays centred; once they don't, this column grows and pushes the
+            // light right, and the right flank gives up its slack instead.
+            div { class: "flex min-w-max flex-1 items-center gap-3",
 
             // Opens and closes the sidebar. First in the row, and shrink-0:
             // the header is one non-wrapping flex line, so anything after the
