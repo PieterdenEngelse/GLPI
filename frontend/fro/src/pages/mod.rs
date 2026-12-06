@@ -24,7 +24,7 @@ pub mod status;
 pub mod templates;
 
 pub use about::About;
-pub use admin::Admin;
+pub use admin::{Admin, AdminAuthorizations, AdminEntities, AdminProfiles};
 pub use agents::Agents;
 pub use computers::Computers;
 pub use db::Db;

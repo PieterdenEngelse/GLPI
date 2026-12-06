@@ -10,10 +10,10 @@
 //! before the router ever ran.
 use crate::components::{GlobalErrorBar, Header, Sidebar, SidebarOpen};
 use crate::pages::{
-    About, Admin, Agents, Computers, Db, Home, Inv, InvGeneral, InvHardware, InvIcons, InvNetwork,
-    InvRefused, InvSoftware, Logs, Netw, NetwProxy, PageNotFound, Perf, PerfHistory, PerfNginx,
-    PerfPhp, Php, Reports, Rights, Rules, Screens, Sec, Setup, Status, TemplateForm,
-    TemplateMessage, TemplateRow, TemplateValues,
+    About, Admin, AdminAuthorizations, AdminEntities, AdminProfiles, Agents, Computers, Db, Home,
+    Inv, InvGeneral, InvHardware, InvIcons, InvNetwork, InvRefused, InvSoftware, Logs, Netw,
+    NetwProxy, PageNotFound, Perf, PerfHistory, PerfNginx, PerfPhp, Php, Reports, Rights, Rules,
+    Screens, Sec, Setup, Status, TemplateForm, TemplateMessage, TemplateRow, TemplateValues,
 };
 use dioxus::prelude::*;
 use dioxus_router::{use_route, Outlet, Routable, Router};
@@ -40,6 +40,13 @@ pub enum Route {
         // After Status, matching the header.
         #[route("/admin")]
         Admin {},
+        // The Admin page's links, under it like Rules.
+        #[route("/admin/entities")]
+        AdminEntities {},
+        #[route("/admin/profiles")]
+        AdminProfiles {},
+        #[route("/admin/authorizations")]
+        AdminAuthorizations {},
         // Tab and sub-tab in the URL, same reasoning as /db: the sidebar can
         // only link to a view the URL names, and the How-to tab's two halves
         // are worth linking to - a panel on one sends the reader to the other.
@@ -163,6 +170,9 @@ impl Route {
             Route::Computers {} => "Computers",
             Route::Status {} => "Status",
             Route::Admin {} => "Admin",
+            Route::AdminEntities {} => "Entities",
+            Route::AdminProfiles {} => "Profiles",
+            Route::AdminAuthorizations {} => "Relation Entity-Profile",
             Route::Screens { .. } => "Screens",
             Route::TemplateRow {} => "Flagged row",
             Route::TemplateValues {} => "Template values",
