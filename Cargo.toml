@@ -40,3 +40,15 @@ opt-level = "s"
 lto = true
 codegen-units = 1
 strip = true
+
+# What `just deploy` builds with: release, but fast to rebuild. Thin LTO and
+# 16 codegen units let all four cores work, and incremental reuses what did
+# not change - a full LTO + 1-unit release re-optimises the whole program on
+# one core every time (85 s backend, 186 s frontend measured on 2026-12-07).
+# The price is a somewhat larger binary and wasm, which a page served to
+# localhost does not feel. `release` itself is unchanged.
+[profile.deploy]
+inherits = "release"
+lto = "thin"
+codegen-units = 16
+incremental = true

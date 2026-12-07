@@ -52,6 +52,25 @@ build-frontend-release: css-build
     dx build --release --package glpi-inv-frontend
     just prune-bundles target/dx/glpi-inv-frontend/release/web/public
 
+# What `deploy` builds: the `deploy` profile in Cargo.toml (release with thin
+# LTO, 16 codegen units, incremental). Measured on 2026-12-07 after a small
+# change: backend 85 s -> 58 s, frontend 186 s -> 51 s. Binary 7.7 -> 10.0 MB,
+# wasm 3.6 -> 3.9 MB.
+#
+# dx writes a --profile deploy build into the SAME directory as --release
+# (target/dx/glpi-inv-frontend/release/), so this and build-frontend-release
+# must never run at once - two concurrent builds there broke a deploy on
+# 2026-12-07 with wasm_opt "No such file or directory".
+#
+# Build the backend with the deploy profile.
+build-deploy:
+    cargo build --profile deploy
+
+# Build the wasm bundle with the deploy profile.
+build-frontend-deploy: css-build
+    dx build --release --profile deploy --package glpi-inv-frontend
+    just prune-bundles target/dx/glpi-inv-frontend/release/web/public
+
 # Delete the bundle artefacts left behind by previous builds.
 #
 # dx names each build's loader, wasm and stylesheet by content hash and never
@@ -230,13 +249,13 @@ gate-rust: gate
 # none there, and serves the API with no page.
 #
 # Install binary + bundle to ~/.local/lib and restart the service.
-deploy: build-release build-frontend-release
+deploy: build-deploy build-frontend-deploy
     mkdir -p ~/.local/lib/glpi-inv
     # Copy beside the target and rename over it, never straight onto it.
     # Writing to the path the running service is executing fails outright
     # with ETXTBSY ("Text file busy"); rename(2) is atomic and the live
     # process keeps its own inode until the restart below swaps it.
-    cp target/release/glpi-inv-backend ~/.local/lib/glpi-inv/.backend.new
+    cp target/deploy/glpi-inv-backend ~/.local/lib/glpi-inv/.backend.new
     mv -f ~/.local/lib/glpi-inv/.backend.new ~/.local/lib/glpi-inv/glpi-inv-backend
     # Beside the binary, because that is the first place db_restart::script_path
     # looks. Without it the restart links answer 500 - the installed service has
@@ -275,6 +294,22 @@ deploy: build-release build-frontend-release
     # and costs nothing; when they differ it tests the candidate system,
     # shows what would change and installs only on an explicit "y".
     ./scripts/check-nixos.sh --if-changed --install
+
+# Only the page: build the bundle and swap it in, no backend build and no
+# restart. Safe ONLY when the backend has not changed since the last full
+# deploy - a page that calls a route the running backend lacks gets
+# index.html back from the SPA fallback ("error decoding response body").
+# When in doubt, `just deploy`.
+#
+# Install a new bundle only, without restarting the service.
+deploy-frontend: build-frontend-deploy
+    rm -rf ~/.local/lib/glpi-inv/web.new
+    cp -r target/dx/glpi-inv-frontend/release/web/public ~/.local/lib/glpi-inv/web.new
+    # Rotate, never delete-then-copy: see the same lines in `deploy`.
+    rm -rf ~/.local/lib/glpi-inv/web.old
+    if [ -d ~/.local/lib/glpi-inv/web ]; then mv ~/.local/lib/glpi-inv/web ~/.local/lib/glpi-inv/web.old; fi
+    mv ~/.local/lib/glpi-inv/web.new ~/.local/lib/glpi-inv/web
+    rm -rf ~/.local/lib/glpi-inv/web.old
 
 clean:
     cargo clean
