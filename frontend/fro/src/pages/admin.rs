@@ -50,9 +50,9 @@ pub fn Admin() -> Element {
                             "A group cannot hold a profile. Instead, add an authorization rule \
                              with Group as criterion and entity, profile and Recursive as \
                              actions. It runs at every login, local or LDAP, and its rows are \
-                             marked dynamic: leaving the group removes them. Users > Actions > \
-                             Reapply authorization assignment rules applies it without a login.",
+                             marked dynamic: leaving the group removes them.",
                         ),
+                        InfoSection::new("Group rule steps", GROUP_RULE_STEPS),
                     ],
                     links: vec![
                         InfoLink::new("Authorization rules", "front/ruleright.php"),
@@ -228,6 +228,19 @@ fn ProfilesInfo(#[props(default = None)] label: Option<String>) -> Element {
     }
 }
 
+/// How to make an authorization rule for a group, one step per paragraph.
+/// Shown in the Groups window on the Relation Entity-Profile page and in the
+/// Relation Entity-Profile info on the Admin page. Sources: the comment above
+/// the Groups InfoButton below.
+const GROUP_RULE_STEPS: &str =
+    "1. Administration > Rules > Authorizations assignment rules > Add. Give it \
+     a name, set Active to Yes (a new rule starts at No) and save it: criteria \
+     and actions only appear on a saved rule.\n\n\
+     2. Criteria: Group, is, the group. \"under\" includes its subgroups.\n\n\
+     3. Actions: Assign Entity, Assign Profiles, Assign Recursive Yes or No.\n\n\
+     4. Users > select the members > Actions > Reapply authorization \
+     assignment rules, or wait for their next login.";
+
 /// GLPI 12.0.1: a user's tab of these rows is named "Authorizations"
 /// (Profile_User.php:1077), and its add form "Add an authorization to a
 /// user" (templates/pages/admin/add_profile_authorization.html.twig:48).
@@ -246,7 +259,8 @@ pub fn AdminAuthorizations() -> Element {
         // offers "under" (RuleCriteria.php:619). Entity + Profiles in one rule
         // make the row; Entity alone gets the default profile (User.php
         // applyRightRules). stop_on_first_match is false
-        // (RuleRightCollection.php:40). glpi_rules.is_active defaults to 1.
+        // (RuleRightCollection.php:40). The DB default for is_active is 1, but
+        // a new rule's form starts at No (Rule::post_getEmpty, Rule.php:612).
         div { class: "mb-3 text-sm",
             InfoButton {
                 label: Some("Groups".to_string()),
@@ -255,13 +269,56 @@ pub fn AdminAuthorizations() -> Element {
                        profile on the same entity."
                     .to_string(),
                 sections: vec![
+                    InfoSection::new("Steps", GROUP_RULE_STEPS),
+                    // GLPI 12.0.1: criteria list RuleRight::getCriterias
+                    // (RuleRight.php:192), LDAP ones from glpi_rulerightparameters
+                    // (:380); conditions RuleCriteria::getConditions (:581) plus
+                    // under/not under for tree dropdowns (:619); a multi-value
+                    // input matches positive conditions on any value, negative
+                    // ones only on all (Rule.php:1684); dropdown values compare
+                    // as the tree's complete name (Rule.php:2740, Dropdown
+                    // getTreeValueCompleteName); Test button form.html.twig:55.
                     InfoSection::new(
-                        "Steps",
-                        "1. Administration > Rules > Authorizations assignment rules > Add.\n\n\
-                         2. Criteria: Group, is, the group. \"under\" includes its subgroups.\n\n\
-                         3. Actions: Assign Entity, Assign Profiles, Assign Recursive Yes or No.\n\n\
-                         4. Users > select the members > Actions > Reapply authorization \
-                         assignment rules, or wait for their next login.",
+                        "Criteria",
+                        "A criterion is one test on the user who is logging in. When the \
+                         rule's criteria hold, its actions run. The rule's Logical operator \
+                         combines them: AND needs every criterion, OR needs at least one.\n\n\
+                         Each criterion has three parts: what is tested, a condition and a \
+                         value - for example Group, is, Helpdesk.\n\n\
+                         What can be tested: Group (the user's GLPI groups), Login, Email, \
+                         Authentication type (GLPI internal database, LDAP, mail server, CAS, \
+                         x509, Other), and which LDAP directory or Email server the login \
+                         went through. Under LDAP criteria come the LDAP attributes added as \
+                         LDAP criteria; they only apply to LDAP users.\n\n\
+                         Conditions: is, is not, contains, does not contain, starting with, \
+                         finished by, regular expression matches or does not match, exists, \
+                         does not exist. Group also has under and not under, which include \
+                         subgroups. Text conditions compare a group's full name, such as \
+                         IT > Helpdesk.\n\n\
+                         A user in several groups: is, contains, under and the other \
+                         positive conditions hold if any one group matches; is not, not \
+                         under and the other negative ones only if none does.\n\n\
+                         Criteria are checked at login and on Reapply, against the groups \
+                         the user is in at that moment. A saved rule has a Test button to \
+                         try it with values of your own.",
+                    ),
+                    // GLPI 12.0.1: the six global criteria are fixed in
+                    // RuleRight::getCriterias (RuleRight.php:197); LDAP criteria
+                    // are RuleRightParameter rows, a dropdown under Setup >
+                    // Dropdowns > Authorizations assignment rules (Dropdown.php
+                    // :1412); plugins add criteria via the use_rules +
+                    // getRuleCriteria hooks (Rule::getAllCriteria, Rule.php:2893).
+                    // "13 here" read from glpi_rulerightparameters, 2026-12-07.
+                    InfoSection::new(
+                        "New criteria",
+                        "The global criteria can't be extended: Authentication type, LDAP \
+                         server, Email server, Email, Login and Group are fixed in GLPI's \
+                         code.\n\n\
+                         LDAP criteria can be added, under Setup > Dropdowns > \
+                         Authorizations assignment rules > LDAP criteria: a name and an LDAP \
+                         attribute, such as departmentnumber. They only match users who log \
+                         in through LDAP or AD. This install has 13.\n\n\
+                         Any other criterion needs a plugin.",
                     ),
                     InfoSection::new(
                         "Notes",
