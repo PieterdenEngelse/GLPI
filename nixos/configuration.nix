@@ -26,6 +26,7 @@
       ./nginx-tuning.nix
       ./php-tuning.nix
       ./mailpit.nix
+      ./openldap.nix
     ];
 
   # ... other system options ...

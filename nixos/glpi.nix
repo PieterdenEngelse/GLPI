@@ -721,6 +721,36 @@ in
       };
     };
 
+    # Nightly refresh of LDAP users already in GLPI (name, email, phone,
+    # groups) from directory 1, "Company directory" (see openldap.nix and
+    # ~/docs/gl-ldap-plan.md). --only-update-existing: new users still arrive
+    # by logging in or by an import, never by this job.
+    # --no-interaction: without it the command stops at a confirmation
+    # prompt. What happens to users deleted from LDAP is GLPI's own setting
+    # (Setup > Authentication, user_deleted_ldap_*), all "keep" on 2026-12-08.
+    systemd.services.glpi-ldap-sync = {
+      description = "GLPI: synchronize LDAP users";
+      after = [ "mysql.service" "openldap.service" ];
+      wants = [ "openldap.service" ];
+      environment = glpiEnv;
+      serviceConfig = {
+        Type = "oneshot";
+        User = "glpi";
+        Group = "glpi";
+        ExecStart = "${glpi-console}/bin/glpi-console ldap:synchronize_users --ldap-server-id=1 --only-update-existing --no-interaction";
+      };
+    };
+
+    systemd.timers.glpi-ldap-sync = {
+      wantedBy = [ "timers.target" ];
+      timerConfig = {
+        OnCalendar = "*-*-* 03:00:00";
+        # runs at the next wake-up if the laptop slept through 03:00
+        Persistent = true;
+        RandomizedDelaySec = "10m";
+      };
+    };
+
     environment.systemPackages = [ glpi-console ];
   };
 }

@@ -50,6 +50,10 @@ pub fn Sec() -> Element {
                     a { class: "link link-primary", href: "#sec-glpi-health", "GLPI's own health" }
                     " \u{b7} "
                     a { class: "link link-primary", href: "#sec-login-sessions", "Login sessions" }
+                    " \u{b7} "
+                    a { class: "link link-primary", href: "#sec-login-limits", "Login Limits" }
+                    " \u{b7} "
+                    a { class: "link link-primary", href: "#sec-ldap-password", "LDAP password change" }
                 }
                 div { class: "grid gap-4 lg:grid-cols-2",
                     for t in list.iter() {
@@ -64,6 +68,8 @@ pub fn Sec() -> Element {
                 div { class: "mt-6 grid gap-4",
                     div { id: "sec-glpi-health", GlpiHealthPanel {} }
                     div { id: "sec-login-sessions", LoginSessionPanel {} }
+                    div { id: "sec-login-limits", LoginLimitsPanel {} }
+                    div { id: "sec-ldap-password", LdapPasswordPanel {} }
                 }
             },
             None => rsx! {
@@ -337,6 +343,169 @@ fn ServiceRow(svc: api::StatusService, overall: String) -> Element {
             }
             td { class: "font-mono text-xs text-base-content/50",
                 "{svc.raw.clone().unwrap_or_default()}"
+            }
+        }
+    }
+}
+
+/// What stands between a password guess and an account: GLPI's login, the
+/// OpenLDAP directory behind it, and the planned LDAP password-change page.
+///
+/// Static text, not a live check: every line was read from the GLPI 12.0.1
+/// source or this install on 2026-12-08 (see ~/docs/gl-ldap-plan.md). A
+/// setting changed since then is not reflected here, which the subtitle says.
+#[component]
+fn LoginLimitsPanel() -> Element {
+    // (limit, where, state, detail). State uses the page's three badges:
+    // "ok" in force, "attention" absent, anything else (here "planned") unknown.
+    let rows: [(&str, &str, &str, &str); 8] = [
+        (
+            "Delay or lockout after a wrong password",
+            "GLPI login",
+            "attention",
+            "None. Nothing in Auth.php, AuthLDAP.php or front/login.php slows or blocks \
+             repeated failures, for internal and LDAP accounts alike.",
+        ),
+        (
+            "Cross-site request protection",
+            "GLPI login",
+            "ok",
+            "Header-based, not a form token: every POST is checked against the browser's \
+             Sec-Fetch-Site header, or Origin for older browsers (CheckCsrfListener). The \
+             login form carries no token.",
+        ),
+        (
+            "Password rules",
+            "GLPI internal accounts",
+            "attention",
+            "Configured (8 characters, capital, letter, number, symbol) but not enforced: \
+             use_password_security is off. They would not cover LDAP accounts anyway.",
+        ),
+        (
+            "Password policy",
+            "OpenLDAP directory",
+            "attention",
+            "None: no ppolicy overlay, so no minimum length, history or lockout. The \
+             directory listens on 127.0.0.1 only, so guesses arrive through GLPI's login \
+             or from this machine.",
+        ),
+        (
+            "POST only",
+            "Password-change page (planned)",
+            "planned",
+            "The page answers a change only on POST, never on a GET with values in the URL.",
+        ),
+        (
+            "Per-session form token",
+            "Password-change page (planned)",
+            "planned",
+            "A token tied to the session, so a form posted from another site is refused.",
+        ),
+        (
+            "Minimum length",
+            "Password-change page (planned)",
+            "planned",
+            "A new password below the minimum is refused before it reaches the directory.",
+        ),
+        (
+            "Delay after a wrong password",
+            "Password-change page (planned)",
+            "planned",
+            "A short pause after a wrong current password, so guessing through the page is slow.",
+        ),
+    ];
+
+    rsx! {
+        Panel {
+            title: "Login Limits".to_string(),
+            subtitle: "Read from GLPI 12.0.1 and this install on 2026-12-08, not live".to_string(),
+            info: "What limits a password guess against GLPI and the LDAP directory behind it. \
+                  GLPI changes an LDAP password nowhere, so a password-change page is planned; \
+                  its four limits are listed as planned, not as in force. Why this is static: \
+                  none of these is exposed by GLPI's API, and the LDAP side is not something \
+                  this app reads. A setting changed after the date in the subtitle is not \
+                  reflected here."
+                .to_string(),
+            ul { class: "divide-y divide-base-300",
+                for (limit , place , state , detail) in rows.iter() {
+                    li { key: "{place}-{limit}", class: "py-3",
+                        div { class: "flex items-start gap-2",
+                            span { class: "{badge_for(state).0} mt-0.5 shrink-0",
+                                if *state == "planned" {
+                                    "planned"
+                                } else {
+                                    "{badge_for(state).1}"
+                                }
+                            }
+                            div { class: "min-w-0",
+                                div { class: "text-sm font-medium",
+                                    "{limit}"
+                                    span { class: "ml-2 text-xs font-normal text-base-content/60",
+                                        "{place}"
+                                    }
+                                }
+                                p { class: "mt-0.5 text-sm leading-relaxed text-base-content/70",
+                                    "{detail}"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// How an LDAP password is changed, since GLPI cannot do it.
+///
+/// Static text, like Login Limits: the commands match the OpenLDAP setup in
+/// /etc/nixos/openldap.nix (dc=example,dc=local, ldapi admin as root, users
+/// may write their own userPassword) as of 2026-12-08.
+#[component]
+fn LdapPasswordPanel() -> Element {
+    // (who, when, command). Both prompt with -S, so they need a terminal of
+    // their own; a non-interactive runner cannot answer the prompts.
+    let options: [(&str, &str, &str); 2] = [
+        (
+            "The user, own password",
+            "Knows the current password. No sudo: the directory lets every user change \
+             their own password. -S asks for the new one twice, -W then for the current one.",
+            "ldappasswd -x -H ldap://127.0.0.1 -D uid=<login>,ou=people,dc=example,dc=local -W -S",
+        ),
+        (
+            "Root, any account",
+            "Forgotten password or a reset. Needs no current password: root on the ldapi \
+             socket has full control. -S asks for the new one twice.",
+            "sudo ldappasswd -Y EXTERNAL -H ldapi:/// -S uid=<login>,ou=people,dc=example,dc=local",
+        ),
+    ];
+
+    rsx! {
+        Panel {
+            title: "LDAP password change".to_string(),
+            subtitle: "GLPI cannot change it; the directory can".to_string(),
+            info: "Accounts that log in through the LDAP directory (pde, inv, user1) keep their \
+                  password in OpenLDAP, not in GLPI. GLPI shows password fields only for its \
+                  own internal accounts and has no code that writes a password to a \
+                  directory, so the change happens with ldappasswd on this machine. The new \
+                  password works in GLPI at the next login. Both commands prompt for input, \
+                  so run them in a terminal of your own. A web page for this is planned; its \
+                  limits are under Login Limits."
+                .to_string(),
+            ul { class: "divide-y divide-base-300",
+                for (who , when , cmd) in options.iter() {
+                    li { key: "{who}", class: "py-3",
+                        div { class: "text-sm font-medium", "{who}" }
+                        p { class: "mt-0.5 text-sm leading-relaxed text-base-content/70", "{when}" }
+                        pre { class: "mt-2 overflow-x-auto rounded bg-base-200 p-2 font-mono text-xs",
+                            "{cmd}"
+                        }
+                    }
+                }
+            }
+            p { class: "mt-3 max-w-prose text-xs text-base-content/60",
+                "Replace <login> with the account name, for example uid=inv. GLPI's own accounts "
+                "(glpi) change their password in GLPI as before."
             }
         }
     }
