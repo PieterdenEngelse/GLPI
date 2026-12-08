@@ -1,0 +1,137 @@
+{#
+ # CMDB first divider report. Rendered by report/cmdb_divider.php.
+ #
+ # Resolved as `@swcat/cmdb_divider.html.twig`: InitializeTwigEnvironment
+ # registers `<plugin>/templates` under the plugin key for every active plugin.
+ #
+ # All totals arrive precomputed. Twig discards variables assigned inside a
+ # `for` loop once that loop ends, so accumulating totals in markup yields
+ # zero - see swcat_with_totals() in the PHP.
+ #}
+
+{% set def = definition|default(null) %}
+
+{% if def and def.unhonoured %}
+    <div class="alert alert-info">
+        {{ __('This definition stores settings this build does not interpret yet: only the itemtype list is honoured, and the report below is always the location rollup. Group-by, filters and relation settings are saved but ignored.', 'swcat') }}
+    </div>
+{% endif %}
+
+<div class="card mb-3">
+    <div class="card-body">
+        <h2 class="card-title">{{ def ? def.name : __('CMDB: Local vs Cloud', 'swcat') }}</h2>
+        <p class="text-muted mb-0">
+            {{ __('Every configuration item grouped by the root of its Location tree. Counts roll up from any depth: a CI placed on "Local > EMEA > Amsterdam > Rack 3" counts as "Local".', 'swcat') }}
+        </p>
+        {% if def and def.itemtypes %}
+            <p class="text-muted mb-0">
+                <small>{{ __('Limited to:', 'swcat') }}
+                {% for it in def.itemtypes %}{{ it|itemtype_name }}{{ not loop.last ? ', ' }}{% endfor %}</small>
+            </p>
+        {% endif %}
+    </div>
+</div>
+
+{% if roots is empty %}
+    <div class="alert alert-warning">
+        {{ __('No root locations exist yet. Create the top-level dividers under Setup > Dropdowns > Locations, then nest specific sites and regions beneath them.', 'swcat') }}
+    </div>
+{% endif %}
+
+{% macro divider_table(title, note, dividers, section, unplaced, links, item_links) %}
+    <div class="card mb-3">
+        <div class="card-body">
+            <h3 class="card-title">{{ title }}</h3>
+            {% if note %}<p class="text-muted">{{ note }}</p>{% endif %}
+
+            {% if section.rows is empty %}
+                <div class="text-muted">{{ __('Nothing to show: no items of these types exist.', 'swcat') }}</div>
+            {% else %}
+                {# Wide tables scroll inside their own container, never the page. #}
+                <div class="table-responsive">
+                    <table class="table table-sm table-hover">
+                        <thead>
+                            <tr>
+                                <th>{{ __('Item type') }}</th>
+                                {% for d in dividers %}
+                                    <th class="text-end {{ d == unplaced ? 'text-warning' : '' }}">{{ d }}</th>
+                                {% endfor %}
+                                <th class="text-end">{{ __('Total') }}</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for itemtype, counts in section.rows %}
+                                <tr>
+                                    <td class="fw-medium">
+                                        {% set item_href = item_links[itemtype]|default(null) %}
+                                        {% if item_href %}
+                                            {# No location criterion: the label means every item of
+                                               this type, the cells mean this type within one divider. #}
+                                            <a href="{{ item_href }}"
+                                               title="{{ __('Show all items of this type', 'swcat') }}">{{ itemtype|itemtype_name }}</a>
+                                        {% else %}
+                                            {{ itemtype|itemtype_name }}
+                                        {% endif %}
+                                    </td>
+                                    {% for d in dividers %}
+                                        {% set n = counts[d]|default(0) %}
+                                        {% set href = links[itemtype][d]|default(null) %}
+                                        <td class="text-end {{ n == 0 ? 'text-muted' : '' }}">
+                                            {% if n > 0 and href %}
+                                                {# Drill-down uses searchtype `under`, so it returns the
+                                                   whole subtree rather than the root node alone. #}
+                                                <a href="{{ href }}"
+                                                   title="{{ __('Show these items', 'swcat') }}">{{ n }}</a>
+                                            {% else %}
+                                                {{ n > 0 ? n : '—' }}
+                                            {% endif %}
+                                        </td>
+                                    {% endfor %}
+                                    <td class="text-end fw-bold">{{ section.row_totals[itemtype] }}</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                        <tfoot>
+                            <tr class="fw-bold border-top">
+                                <td>{{ __('Total') }}</td>
+                                {% for d in dividers %}
+                                    <td class="text-end">{{ section.col_totals[d]|default(0) }}</td>
+                                {% endfor %}
+                                <td class="text-end">{{ section.grand }}</td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+            {% endif %}
+        </div>
+    </div>
+{% endmacro %}
+
+{% import _self as t %}
+
+{{ t.divider_table(
+    __('Classified directly', 'swcat'),
+    __('CI types that carry their own Location field.', 'swcat'),
+    dividers, direct, unplaced, links, item_links
+) }}
+
+{{ t.divider_table(
+    __('Classified by relationship', 'swcat'),
+    __('Contracts, certificates and licences have no divider of their own: each is counted under the divider of the CIs it is linked to. One item touching both sides appears under each, by design. A single item linked to CIs of two different types may be counted once per type. These counts are not clickable: a relationship count has no single-hop equivalent in the search engine, which would need a metacriterion naming one specific linked itemtype while this count spans all of them.', 'swcat'),
+    dividers, related, unplaced, {}, item_links
+) }}
+
+{% if unplaced in dividers %}
+    <div class="alert alert-warning">
+        <strong>{{ __('Unplaced items', 'swcat') }}</strong> —
+        {{ __('these have no location at all, so they fall outside the divider entirely. This is the failure mode of the scheme: new CIs arrive unplaced unless a location rule or a template assigns one. Worth a saved search with a threshold alert.', 'swcat') }}
+    </div>
+{% endif %}
+
+<div class="card">
+    <div class="card-body text-muted">
+        <small>
+            {{ __('Why this is not a dashboard card: GLPI groups card data by a direct foreign key on one itemtype\'s own table, so a card can neither roll a location subtree up to its root nor combine itemtypes. Both are what this page exists for. Note also that the dashboard Location filter matches an exact node, so filtering it to a root shows nothing while the CIs sit on descendants.', 'swcat') }}
+        </small>
+    </div>
+</div>

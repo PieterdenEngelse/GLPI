@@ -1,0 +1,145 @@
+{#
+ # Generic "CIs by <dropdown>" report, rendered by report/builder.php.
+ #
+ # Every total arrives precomputed: Twig discards variables assigned inside a
+ # `for` loop once the loop ends, so accumulating one here renders zero.
+ #}
+
+<div class="card mb-3">
+    <div class="card-body">
+        <h2 class="card-title">{{ meta.name }}</h2>
+        <p class="text-muted mb-0">
+            {{ __('Configuration items counted by', 'swcat') }} <strong>{{ meta.group_label }}</strong>{% if meta.rollup %}, {{ __('aggregated to the top of the tree — an item placed several levels down counts under its root.', 'swcat') }}{% else %}.{% endif %}
+        </p>
+
+        {% if meta.itemtypes %}
+            <p class="text-muted mb-0 mt-2">
+                <small>{{ __('Limited to:', 'swcat') }}
+                {% for it in meta.itemtypes %}{{ it|itemtype_name }}{{ not loop.last ? ', ' }}{% endfor %}</small>
+            </p>
+        {% endif %}
+
+        {% if meta.filters is not empty %}
+            <p class="text-muted mb-0 mt-2">
+                <small>{{ __('Filtered on:', 'swcat') }}
+                {% for k, v in meta.filters %}<code>{{ k }}={{ v }}</code>{{ not loop.last ? ', ' }}{% endfor %}</small>
+            </p>
+        {% endif %}
+    </div>
+</div>
+
+{# Both of these are the report disagreeing with its own definition. Saying so
+ # beats rendering a number whose meaning is not what was asked for. #}
+{% if meta.rollup_dropped %}
+    <div class="alert alert-info">
+        {{ __('This definition asks for tree rollup, but', 'swcat') }}
+        <strong>{{ meta.group_label }}</strong>
+        {{ __('is not a tree — there is nothing to roll up, so each value is counted on its own.', 'swcat') }}
+    </div>
+{% endif %}
+
+{% if meta.skipped is not empty %}
+    <div class="alert alert-info">
+        {{ __('Excluded, because these item types have no such field:', 'swcat') }}
+        {% for it in meta.skipped %}<strong>{{ it|itemtype_name }}</strong>{{ not loop.last ? ', ' }}{% endfor %}.
+        {{ __('They are left out rather than counted as zero, which would claim they have none of it.', 'swcat') }}
+    </div>
+{% endif %}
+
+{% macro counted_table(heading, note, columns, section, none_label, links, item_links) %}
+<div class="card mb-3">
+    <div class="card-body">
+        {% if heading %}<h3 class="card-title">{{ heading }}</h3>{% endif %}
+        {% if note %}<p class="text-muted">{{ note }}</p>{% endif %}
+        {% if section.rows is empty %}
+            <div class="text-muted">
+                {{ __('Nothing to show: no items of the selected types exist, or none of them carry this field.', 'swcat') }}
+            </div>
+        {% else %}
+            {# Wide tables scroll inside their own container, never the page. #}
+            <div class="table-responsive">
+                <table class="table table-sm table-hover">
+                    <thead>
+                        <tr>
+                            <th>{{ __('Item type') }}</th>
+                            {% for c in columns %}
+                                <th class="text-end {{ c == none_label ? 'text-warning' : '' }}">{{ c }}</th>
+                            {% endfor %}
+                            <th class="text-end">{{ __('Total') }}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for itemtype, counts in section.rows %}
+                            <tr>
+                                <td class="fw-medium">
+                                    {% set item_href = item_links[itemtype]|default(null) %}
+                                    {% if item_href %}
+                                        {# No criterion: the label means every item of this type,
+                                           a cell means this type within one column. #}
+                                        <a href="{{ item_href }}"
+                                           title="{{ __('Show all items of this type', 'swcat') }}">{{ itemtype|itemtype_name }}</a>
+                                    {% else %}
+                                        {{ itemtype|itemtype_name }}
+                                    {% endif %}
+                                </td>
+                                {% for c in columns %}
+                                    {% set n = counts[c]|default(0) %}
+                                    {% set href = links[itemtype][c]|default(null) %}
+                                    <td class="text-end {{ n == 0 ? 'text-muted' : '' }}">
+                                        {% if n > 0 and href %}
+                                            <a href="{{ href }}" title="{{ __('Show these items', 'swcat') }}">{{ n }}</a>
+                                        {% else %}
+                                            {{ n > 0 ? n : '—' }}
+                                        {% endif %}
+                                    </td>
+                                {% endfor %}
+                                <td class="text-end fw-bold">{{ section.row_totals[itemtype] }}</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                    <tfoot>
+                        <tr class="fw-bold border-top">
+                            <td>{{ __('Total') }}</td>
+                            {% for c in columns %}
+                                <td class="text-end">{{ section.col_totals[c]|default(0) }}</td>
+                            {% endfor %}
+                            <td class="text-end">{{ section.grand }}</td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+        {% endif %}
+    </div>
+</div>
+{% endmacro %}
+
+{% import _self as t %}
+
+{{ t.counted_table(
+    meta.relations is not empty ? __('Counted directly', 'swcat') : null,
+    meta.relations is not empty ? __('Item types that carry the grouped field themselves.', 'swcat') : null,
+    columns, section, none_label, links, item_links
+) }}
+
+{% if meta.relations is not empty %}
+    {{ t.counted_table(
+        __('Counted through what they are linked to', 'swcat'),
+        __('These carry no such field of their own - a contract is not "in" a location - so each is counted under the value of the items it is linked to. Counted once per value however many items it touches there; one spanning two values appears under each, which is true rather than double counting. The counts are not clickable: GLPI\'s search cannot express this join in one hop, which is the reason this section exists at all.', 'swcat'),
+        columns, related, none_label, {}, item_links
+    ) }}
+{% endif %}
+
+{% if none_label in columns %}
+    <div class="alert alert-warning">
+        <strong>{{ none_label }}</strong> —
+        {{ __('these items have no value in this field at all. New items arrive this way unless a rule or a template sets one, so this column is the one worth watching.', 'swcat') }}
+    </div>
+{% endif %}
+
+<div class="card">
+    <div class="card-body text-muted">
+        <small>
+            {{ __('Why this is not a dashboard card: GLPI groups card data by a direct foreign key on one item type\'s own table, so a card can neither combine item types nor aggregate a tree to its root. Both are what this page exists for. The dashboard filter has the same limit — set to a root it matches that node alone and shows nothing.', 'swcat') }}
+        </small>
+    </div>
+</div>
