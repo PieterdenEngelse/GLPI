@@ -8,12 +8,12 @@
 //! index.html, so a client-side route survives a page reload or a pasted
 //! link - without that fallback every path but / would 404 from the server
 //! before the router ever ran.
-use crate::components::{GlobalErrorBar, Header, Sidebar, SidebarOpen};
+use crate::components::{GlobalErrorBar, Header, LoginScreen, Sidebar, SidebarOpen};
 use crate::pages::{
-    About, Admin, AdminAuthorizations, AdminEntities, AdminProfiles, Agents, Computers, Db, Home,
-    Inv, InvGeneral, InvHardware, InvIcons, InvNetwork, InvRefused, InvSoftware, Logs, Netw,
-    NetwProxy, PageNotFound, Perf, PerfHistory, PerfNginx, PerfPhp, Php, Reports, Rights, Rules,
-    Screens, Sec, Setup, Status, TemplateForm, TemplateMessage, TemplateRow, TemplateValues,
+    About, Admin, AdminAuthorizations, AdminEntities, AdminLdap, AdminProfiles, Agents, Computers,
+    Db, Home, Inv, InvGeneral, InvHardware, InvIcons, InvNetwork, InvRefused, InvSoftware, Logs,
+    Netw, NetwProxy, PageNotFound, Perf, PerfHistory, PerfNginx, PerfPhp, Php, Reports, Rights,
+    Rules, Screens, Sec, Setup, Status, TemplateForm, TemplateMessage, TemplateRow, TemplateValues,
 };
 use dioxus::prelude::*;
 use dioxus_router::{use_route, Outlet, Routable, Router};
@@ -45,6 +45,8 @@ pub enum Route {
         AdminEntities {},
         #[route("/admin/profiles")]
         AdminProfiles {},
+        #[route("/admin/ldap")]
+        AdminLdap {},
         #[route("/admin/authorizations")]
         AdminAuthorizations {},
         // Tab and sub-tab in the URL, same reasoning as /db: the sidebar can
@@ -172,6 +174,7 @@ impl Route {
             Route::Admin {} => "Admin",
             Route::AdminEntities {} => "Entities",
             Route::AdminProfiles {} => "Profiles",
+            Route::AdminLdap {} => "LDAP",
             Route::AdminAuthorizations {} => "Relation Entity-Profile",
             Route::Screens { .. } => "Screens",
             Route::TemplateRow {} => "Flagged row",
@@ -231,6 +234,11 @@ pub fn PageTitle() -> Element {
     rsx! {}
 }
 
+/// Who is signed in, shared by App, the login screen and the header's
+/// sign-out link. `None` until the backend has been asked once.
+#[derive(Clone, Copy)]
+pub struct SignedIn(pub Signal<Option<crate::api::Me>>);
+
 #[component]
 pub fn App() -> Element {
     // Re-apply a stored theme choice once, before the first paint. Nothing
@@ -241,6 +249,29 @@ pub fn App() -> Element {
     // Fetched once here so every info panel can link into GLPI.
     crate::glpi_link::provide();
 
+    // Who is signed in to this app (backend/src/auth.rs). None until the
+    // first answer. Re-checked every minute, so a session that expires or a
+    // backend restart (sessions are in memory) brings the login screen back
+    // instead of leaving every page failing with 401.
+    //
+    // A failed check (backend down) is NOT treated as signed out: the app
+    // renders, and the global error bar says the backend is unreachable,
+    // which is the true and more useful message.
+    let mut me = use_context_provider(|| SignedIn(Signal::new(None::<crate::api::Me>))).0;
+    use_future(move || async move {
+        loop {
+            match crate::api::fetch_me().await {
+                Ok(m) => me.set(Some(m)),
+                Err(_) if me().is_none() => me.set(Some(crate::api::Me {
+                    required: false,
+                    username: None,
+                })),
+                Err(_) => {}
+            }
+            gloo_timers::future::TimeoutFuture::new(60_000).await;
+        }
+    });
+
     rsx! {
         // Declared here rather than in Layout so the 404 - which sits outside
         // the layout by design - is styled like everything else.
@@ -249,7 +280,11 @@ pub fn App() -> Element {
         // these .rs files; `just css-build` regenerates it and the frontend
         // recipes depend on that. Editing it directly is overwritten silently.
         document::Stylesheet { href: asset!("/assets/styling/output.css") }
-        Router::<Route> {}
+        match me() {
+            None => rsx! {},
+            Some(m) if m.signed_out() => rsx! { LoginScreen {} },
+            Some(_) => rsx! { Router::<Route> {} },
+        }
     }
 }
 

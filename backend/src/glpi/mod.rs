@@ -28,6 +28,7 @@
 use anyhow::{bail, Context, Result};
 use serde::Deserialize;
 
+pub mod account;
 pub mod agents;
 pub mod computers;
 pub mod dropdowns;
@@ -80,6 +81,8 @@ pub struct Client {
     username: String,
     password: String,
     token: tokio::sync::Mutex<Option<Token>>,
+    /// GLPI's database, to say why a login was refused. See account.rs.
+    db: Option<refused::Db>,
 }
 
 #[derive(Deserialize)]
@@ -95,6 +98,7 @@ impl Client {
         client_secret: String,
         username: String,
         password: String,
+        db: Option<refused::Db>,
     ) -> Self {
         Self {
             http: reqwest::Client::new(),
@@ -104,6 +108,7 @@ impl Client {
             username,
             password,
             token: tokio::sync::Mutex::new(None),
+            db,
         }
     }
 
@@ -162,8 +167,15 @@ impl Client {
             let status = res.status();
             let body = res.text().await.unwrap_or_default();
             // GLPI answers with a real OAuth2 error document, so pass it
-            // through rather than flattening it to "auth failed".
-            bail!("GLPI token endpoint returned {status}: {body}");
+            // through rather than flattening it to "auth failed" - and for
+            // invalid_grant, which does not say which of several causes it
+            // is, add what the account itself shows.
+            let why = if body.contains("invalid_grant") {
+                account::explain(self.db.as_ref(), &self.username).await
+            } else {
+                String::new()
+            };
+            bail!("GLPI token endpoint returned {status}: {body}{why}");
         }
 
         let tr: TokenResponse = res.json().await.context("decoding token response")?;

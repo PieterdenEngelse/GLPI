@@ -70,6 +70,7 @@ Read the file named before working on its area; each is self-contained.
 | `test-db-copy.md` | `scripts/db-copy-test.sh`, `backend/src/db_copy.rs`, the test database |
 | `sql-reports.md` | the SQL reports: swcat `report/sql.php`, `glpi::sql_reports`, the read-only rules |
 | `engine-page.md` | before even considering a storage-engine page or write |
+| `login.md` | `backend/src/auth.rs`, the login screen, the `GLPI_INV_LDAP_*` settings |
 
 Reference docs, not guidance: `docs/gl-rights.md` (endpoint-to-right mapping
 and fifteen traps), `docs/gl-db-api.md` (what a DB account does not buy),

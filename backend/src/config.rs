@@ -232,6 +232,14 @@ pub struct Config {
     /// mysql unit runs with ProtectHome=true, so the server cannot see it
     /// there.
     pub init_file: Option<String>,
+
+    /// This app's own login, against LDAP. See auth.rs. Unset URL means no
+    /// login at all, which is how this app ran until 2026-12-08.
+    pub ldap_url: Option<String>,
+    /// The DN to bind as, `{}` standing for the name typed in.
+    pub ldap_user_dn: String,
+    /// When set, only members of this group may sign in.
+    pub ldap_group: Option<String>,
 }
 
 /// Whether a flag that permits a write is set, by one rule for all of them.
@@ -301,6 +309,17 @@ impl Config {
                 .ok()
                 .filter(|s| !s.trim().is_empty()),
             init_file: std::env::var("GLPI_INV_INIT_FILE")
+                .ok()
+                .filter(|s| !s.trim().is_empty()),
+            ldap_url: std::env::var("GLPI_INV_LDAP_URL")
+                .ok()
+                .filter(|s| !s.trim().is_empty()),
+            // The layout of /etc/nixos/openldap.nix's tree.
+            ldap_user_dn: std::env::var("GLPI_INV_LDAP_USER_DN")
+                .ok()
+                .filter(|s| s.contains("{}"))
+                .unwrap_or_else(|| "uid={},ou=people,dc=example,dc=local".into()),
+            ldap_group: std::env::var("GLPI_INV_LDAP_GROUP")
                 .ok()
                 .filter(|s| !s.trim().is_empty()),
             report_writes: enabled("GLPI_INV_REPORT_WRITES"),

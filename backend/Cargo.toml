@@ -33,6 +33,10 @@ chrono = { version = "0.4", features = ["serde"] }
 # Reading GLPI's PHP source for the schema map (glpi::schema_map). Already
 # in the lockfile through tracing-subscriber, so no new crate is fetched.
 regex = "1"
+# This app's own login (auth.rs): a bind as the user against the OpenLDAP
+# on this box. No TLS features: slapd listens on loopback only, and the TLS
+# stacks would pull in C code (native-tls) or a second rustls.
+ldap3 = { version = "0.12.1", default-features = false }
 
 [dev-dependencies]
 http-body-util = "0.1"

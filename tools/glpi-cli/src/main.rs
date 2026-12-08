@@ -66,7 +66,7 @@ async fn main() -> Result<()> {
     let cfg = Config::from_env()?;
 
     let value = if api == Api::V1 {
-        let legacy = glpi::legacy::Legacy::new(&cfg.glpi_url, cfg.username, cfg.password);
+        let legacy = glpi::legacy::Legacy::new(&cfg.glpi_url, cfg.username, cfg.password, None);
         // A shared reference, so the closure can own one while with_session
         // borrows the client itself. Moving `legacy` in would take the client
         // the call is made on.
@@ -83,6 +83,7 @@ async fn main() -> Result<()> {
             cfg.client_secret,
             cfg.username,
             cfg.password,
+            None,
         );
         match api {
             Api::V3 => client.get_at(glpi::HL_V3, &path).await?,

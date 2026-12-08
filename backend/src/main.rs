@@ -38,6 +38,21 @@ async fn main() -> Result<()> {
         }
     }
 
+    // Before the state: the two GLPI clients take a handle too, to say why
+    // a login was refused (glpi::account).
+    let db = cfg
+        .db_url
+        .as_deref()
+        .and_then(|u| match glpi::refused::Db::new(u) {
+            Ok(db) => {
+                tracing::info!("GLPI database configured for refused submissions");
+                Some(db)
+            }
+            Err(e) => {
+                tracing::warn!("GLPI_DB_URL unusable, Refused page disabled: {e:#}");
+                None
+            }
+        });
     let state = Arc::new(api::AppState {
         timings: Default::default(),
         nginx_tuning: cfg
@@ -68,27 +83,28 @@ async fn main() -> Result<()> {
         // A path, not an open file: it is read and rewritten per request,
         // because it is also whatever someone edited on the server since.
         init: cfg.init_file.as_deref().map(glpi::init_file::InitFile::new),
+        auth: {
+            let a = glpi_inv_backend::auth::LdapAuth::new(
+                cfg.ldap_url.clone(),
+                cfg.ldap_user_dn.clone(),
+                cfg.ldap_group.clone(),
+            );
+            match &a {
+                Some(a) => tracing::info!("login required: LDAP bind at {}", a.describe()),
+                None => tracing::warn!("GLPI_INV_LDAP_URL unset: no login, every page is open"),
+            }
+            a
+        },
         glpi_url: cfg.glpi_url.clone(),
         bind: cfg.bind.clone(),
         // A bad URL disables the feature with a warning rather than refusing
         // to start: the other five pages do not need it.
-        db: cfg
-            .db_url
-            .as_deref()
-            .and_then(|u| match glpi::refused::Db::new(u) {
-                Ok(db) => {
-                    tracing::info!("GLPI database configured for refused submissions");
-                    Some(db)
-                }
-                Err(e) => {
-                    tracing::warn!("GLPI_DB_URL unusable, Refused page disabled: {e:#}");
-                    None
-                }
-            }),
+        db: db.clone(),
         legacy: glpi::legacy::Legacy::new(
             &cfg.glpi_url,
             cfg.username.clone(),
             cfg.password.clone(),
+            db.clone(),
         ),
         glpi: glpi::Client::new(
             &cfg.glpi_url,
@@ -96,6 +112,7 @@ async fn main() -> Result<()> {
             cfg.client_secret,
             cfg.username,
             cfg.password,
+            db,
         ),
         stale_after_hours: 26,
         // Configured by path only; whether the files are actually readable is

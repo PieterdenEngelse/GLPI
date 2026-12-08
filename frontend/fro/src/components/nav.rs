@@ -227,6 +227,7 @@ pub fn is_active(dest: &Route, current: &Route) -> bool {
             Route::Admin {}
                 | Route::AdminEntities {}
                 | Route::AdminProfiles {}
+                | Route::AdminLdap {}
                 | Route::AdminAuthorizations {}
                 | Route::Rules {}
         ),
@@ -292,6 +293,7 @@ pub fn children(current: &Route) -> Vec<Node> {
         Route::Admin {}
         | Route::AdminEntities {}
         | Route::AdminProfiles {}
+        | Route::AdminLdap {}
         | Route::AdminAuthorizations {}
         | Route::Rules {} => vec![
             leaf(
@@ -303,6 +305,11 @@ pub fn children(current: &Route) -> Vec<Node> {
                 Route::AdminProfiles {},
                 "Profiles",
                 matches!(current, Route::AdminProfiles {}),
+            ),
+            leaf(
+                Route::AdminLdap {},
+                "LDAP",
+                matches!(current, Route::AdminLdap {}),
             ),
             leaf(
                 Route::AdminAuthorizations {},

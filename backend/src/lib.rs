@@ -10,6 +10,7 @@
 //! CLAUDE.md for the two things the API does not expose.
 
 pub mod api;
+pub mod auth;
 pub mod config;
 pub mod db_copy;
 pub mod db_restart;

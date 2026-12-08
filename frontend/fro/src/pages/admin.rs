@@ -26,6 +26,7 @@ pub fn Admin() -> Element {
                 EntitiesInfo {}
                 Link { class: "link link-primary", to: Route::AdminProfiles {}, "Profiles" }
                 ProfilesInfo {}
+                Link { class: "link link-primary", to: Route::AdminLdap {}, "LDAP" }
                 Link { class: "link link-primary", to: Route::AdminAuthorizations {}, "Relation Entity-Profile" }
                 // GLPI 12.0.1: no group-profile table; the only link is
                 // glpi_profiles_users (glpi-empty.sql:6080). RuleRight has a
@@ -331,5 +332,71 @@ pub fn AdminAuthorizations() -> Element {
             }
         }
         p { class: "text-base-content/60", "Nothing here yet." }
+    }
+}
+
+/// LDAP: why connect GLPI to a directory. GLPI 12.0.1 sources: user sync
+/// command (src/Glpi/Console/Ldap/SynchronizeUsersCommand.php), what happens
+/// to users removed from LDAP (AuthLDAP::DELETED_USER_ACTION_*, :87-98,
+/// applied in User.php:5474), group import by group objects or a user
+/// attribute (glpi_authldaps.group_search_type, group_field), and the LDAP
+/// criteria of authorization rules (RuleRight.php:380).
+#[component]
+pub fn AdminLdap() -> Element {
+    rsx! {
+        div { class: "flex flex-col gap-4",
+            div { class: "text-sm",
+                InfoButton {
+                    label: Some("Advantages".to_string()),
+                    title: "LDAP advantages".to_string(),
+                    body: "One place to manage people: GLPI stops keeping its own users \
+                           and groups by hand."
+                        .to_string(),
+                    sections: vec![
+                        InfoSection::new(
+                            "Login",
+                            "Users sign in with the same name and password as everything else \
+                             on the directory. GLPI stores no passwords, and a password \
+                             change in LDAP counts at once.",
+                        ),
+                        InfoSection::new(
+                            "Users",
+                            "Created at first login and filled from LDAP fields: name, \
+                             email, phone, title. bin/console ldap:synchronize_users \
+                             updates everyone at once, and can run from cron.",
+                        ),
+                        InfoSection::new(
+                            "Leavers",
+                            "Removed from LDAP, a user can be disabled or put in the trash \
+                             automatically, and lose their groups and authorizations \
+                             (dynamic ones only, or all).",
+                        ),
+                        InfoSection::new(
+                            "Groups",
+                            "LDAP groups are imported as GLPI groups, from group objects or \
+                             a user attribute such as memberOf, and membership follows \
+                             LDAP.",
+                        ),
+                        InfoSection::new(
+                            "Rules",
+                            "Authorization rules can test LDAP fields directly (department, \
+                             memberOf, OU) and the directory a user came from, at every \
+                             login and sync. \"Everyone in OU=Finance gets Self-Service on \
+                             entity Finance\" then needs no work in GLPI.",
+                        ),
+                        InfoSection::new(
+                            "When not",
+                            "OpenLDAP is one more service to run. For a few users added by \
+                             hand, used only by GLPI, local users and group rules cover \
+                             most of this. It pays off when mail, file shares, Wi-Fi or \
+                             other apps share the accounts, or users come and go. With \
+                             Active Directory already there, connect GLPI to that.",
+                        ),
+                    ],
+                    links: vec![InfoLink::new("LDAP directories", "front/authldap.php")],
+                }
+            }
+            p { class: "text-base-content/60", "Nothing here yet." }
+        }
     }
 }

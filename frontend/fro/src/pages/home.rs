@@ -102,6 +102,7 @@ fn blurb(route: &Route) -> &'static str {
         Route::Rights { .. } => "Who may do what: profiles, the API's own rights, and the database grant.",
         Route::AdminEntities {} => "GLPI's entities.",
         Route::AdminProfiles {} => "GLPI's profiles.",
+        Route::AdminLdap {} => "Why connect GLPI to an LDAP directory.",
         Route::AdminAuthorizations {} => "Which user holds which profile in which entity.",
         Route::Rules {} => "GLPI's rule collections, in the order GLPI runs them, and which can refuse an import.",
         Route::Db { .. } => "MariaDB under GLPI: settings, what can be changed, and what a change costs.",

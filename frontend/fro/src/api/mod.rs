@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 // (then api.rs) on 2026-12-04. Re-exported whole, so every `api::...` path
 // the pages use is unchanged.
 mod agents;
+mod auth;
 mod db;
 mod history;
 mod inv;
@@ -21,6 +22,7 @@ mod service;
 mod tuning;
 
 pub use agents::*;
+pub use auth::*;
 pub use db::*;
 pub use history::*;
 pub use inv::*;

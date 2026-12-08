@@ -32,6 +32,8 @@ pub struct Legacy {
     base: String,
     username: String,
     password: String,
+    /// GLPI's database, to say why a login was refused. See account.rs.
+    db: Option<super::refused::Db>,
 }
 
 /// Rows to ask for per request when walking a v1 collection.
@@ -50,12 +52,18 @@ pub struct Session {
 }
 
 impl Legacy {
-    pub fn new(glpi_url: &str, username: String, password: String) -> Self {
+    pub fn new(
+        glpi_url: &str,
+        username: String,
+        password: String,
+        db: Option<super::refused::Db>,
+    ) -> Self {
         Self {
             http: reqwest::Client::new(),
             base: glpi_url.trim_end_matches('/').to_string(),
             username,
             password,
+            db,
         }
     }
 
@@ -72,7 +80,14 @@ impl Legacy {
         let status = res.status();
         let body = res.text().await.unwrap_or_default();
         if !status.is_success() {
-            bail!("GLPI legacy initSession returned {status}: {body}");
+            // API.php:352: a refused login is ERROR_GLPI_LOGIN, which, like
+            // the token endpoint's invalid_grant, does not say why.
+            let why = if body.contains("\"ERROR_GLPI_LOGIN\"") {
+                super::account::explain(self.db.as_ref(), &self.username).await
+            } else {
+                String::new()
+            };
+            bail!("GLPI legacy initSession returned {status}: {body}{why}");
         }
 
         let v: serde_json::Value =

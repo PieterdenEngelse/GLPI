@@ -94,6 +94,10 @@ pub fn Sidebar() -> Element {
                     }
                 }
             }
+            // Below the menu rather than in the header: the header strip
+            // already fills a 1280px window, and a button there was pushed
+            // off its right edge.
+            crate::components::SignOut {}
         }
     }
 }

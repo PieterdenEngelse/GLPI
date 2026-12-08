@@ -144,6 +144,10 @@ pub struct AppState {
     /// glpi::init_file - it is what makes a change outlive a restart, and
     /// its absence is why the panel otherwise says a change does not.
     pub init: Option<crate::glpi::init_file::InitFile>,
+
+    /// This app's own LDAP login; None when GLPI_INV_LDAP_URL is unset and
+    /// every /api path is open. See auth.rs.
+    pub auth: Option<crate::auth::LdapAuth>,
 }
 
 impl AppState {
@@ -168,6 +172,9 @@ impl AppState {
 pub fn router(state: Arc<AppState>) -> Router {
     let api = Router::new()
         .route("/api/health", get(health))
+        .route("/api/login", post(login))
+        .route("/api/logout", post(logout))
+        .route("/api/me", get(me))
         // This app's own unit: the home page's status, restart and journal.
         .route("/api/service/status", get(service_status))
         .route("/api/service/restart", post(service_restart))
@@ -278,6 +285,9 @@ pub fn router(state: Arc<AppState>) -> Router {
         // MatchedPath only exists once the router has matched, and without
         // it the key would be the request URI.
         .layer(middleware::from_fn_with_state(state.clone(), record_timing))
+        // Outside the timing layer (added after it), so a refused request is
+        // turned away before anything is measured or run.
+        .layer(middleware::from_fn_with_state(state.clone(), require_login))
         .with_state(state.clone());
 
     match &state.static_dir {
@@ -409,4 +419,111 @@ where
     Fut: std::future::Future<Output = (crate::glpi::legacy::Session, anyhow::Result<T>)>,
 {
     state.legacy.with_session(f).await
+}
+
+/// Every /api path except auth::OPEN needs a session when the login is on.
+/// 401 with a JSON body, which the frontend reads as "show the login page".
+async fn require_login(
+    State(state): State<Arc<AppState>>,
+    req: Request,
+    next: Next,
+) -> axum::response::Response {
+    let Some(auth) = state.auth.as_ref() else {
+        return next.run(req).await;
+    };
+    let path = req.uri().path();
+    if !path.starts_with("/api")
+        || crate::auth::OPEN.contains(&path)
+        || auth.user(req.headers()).is_some()
+    {
+        return next.run(req).await;
+    }
+    (
+        StatusCode::UNAUTHORIZED,
+        Json(serde_json::json!({ "error": "sign in first" })),
+    )
+        .into_response()
+}
+
+#[derive(serde::Deserialize)]
+struct LoginForm {
+    username: String,
+    password: String,
+}
+
+/// POST /api/login. 200 and a session cookie, 401 for any refusal (one
+/// message, see auth::LoginError::Refused), 503 when LDAP cannot be asked.
+async fn login(
+    State(state): State<Arc<AppState>>,
+    Json(f): Json<LoginForm>,
+) -> axum::response::Response {
+    let Some(auth) = state.auth.as_ref() else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({ "error": "login is not enabled" })),
+        )
+            .into_response();
+    };
+    let name = f.username.trim();
+    match auth.check(name, &f.password).await {
+        Ok(()) => match auth.start(name) {
+            Ok(token) => {
+                tracing::info!("login: {name}");
+                (
+                    [(
+                        axum::http::header::SET_COOKIE,
+                        crate::auth::set_cookie(&token),
+                    )],
+                    Json(serde_json::json!({ "username": name })),
+                )
+                    .into_response()
+            }
+            Err(e) => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({ "error": format!("{e:#}") })),
+            )
+                .into_response(),
+        },
+        Err(crate::auth::LoginError::Refused) => {
+            tracing::warn!("login refused: {name}");
+            (StatusCode::UNAUTHORIZED, Json(serde_json::json!({ "error": "Wrong name or password, or not allowed to use glpi-inv." }))).into_response()
+        }
+        Err(crate::auth::LoginError::Unavailable(e)) => {
+            tracing::error!("login: LDAP unavailable: {e:#}");
+            (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({ "error": format!("Could not ask the LDAP directory: {e:#}") }))).into_response()
+        }
+    }
+}
+
+async fn logout(
+    State(state): State<Arc<AppState>>,
+    headers: axum::http::HeaderMap,
+) -> axum::response::Response {
+    if let Some(auth) = state.auth.as_ref() {
+        auth.end(&headers);
+    }
+    (
+        [(axum::http::header::SET_COOKIE, crate::auth::clear_cookie())],
+        Json(serde_json::json!({ "ok": true })),
+    )
+        .into_response()
+}
+
+/// GET /api/me: who is signed in. `required: false` means the login is off
+/// and the frontend shows everything; 401 means it is on and nobody is.
+async fn me(
+    State(state): State<Arc<AppState>>,
+    headers: axum::http::HeaderMap,
+) -> axum::response::Response {
+    match state.auth.as_ref() {
+        None => Json(serde_json::json!({ "required": false, "username": null })).into_response(),
+        Some(auth) => match auth.user(&headers) {
+            Some(u) => Json(serde_json::json!({ "required": true, "username": u })).into_response(),
+            None => (
+                StatusCode::UNAUTHORIZED,
+                Json(serde_json::json!({ "required": true, "username": null })),
+            )
+                .into_response(),
+        },
+    }
 }
