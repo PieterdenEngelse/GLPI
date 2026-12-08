@@ -1,0 +1,68 @@
+#!/bin/sh
+# A slider that grows the virtual desktop beyond the panel's native resolution.
+#
+# xrandr --scale S renders a framebuffer S times the mode size and lets the GPU
+# downsample it onto the physical panel. The result is more logical pixels --
+# more windows, more rows, smaller everything -- in exchange for sharpness.
+# This is the "fit more on screen" knob; Xft/DPI is not, because it scales only
+# text and leaves icons, padding and titlebars at their original size.
+set -eu
+
+die() {
+    notify-send -i dialog-error "Screen scale" "$1" 2>/dev/null || true
+    exit 1
+}
+
+out=$(xrandr --query | awk '/ connected/{print $1; exit}')
+[ -n "$out" ] || die "No connected output found."
+
+# Native mode = the output's first (highest) mode line.
+native=$(xrandr --query | awk -v o="$out" '
+    $1==o { inblk=1; next }
+    /^[^[:space:]]/ { inblk=0 }
+    inblk && $1 ~ /^[0-9]+x[0-9]+$/ { print $1; exit }')
+[ -n "$native" ] || die "Could not determine the native mode for $out."
+nw=${native%x*}
+nh=${native#*x}
+
+# Current scale is inferred from the framebuffer width vs the native width,
+# because a scaled output still reports its unscaled mode.
+fbw=$(xrandr --query | awk '/^Screen /{ for (i=1;i<=NF;i++) if ($i=="current") { print $(i+1); exit } }')
+curpct=$((fbw * 100 / nw))
+[ "$curpct" -lt 100 ] && curpct=100
+[ "$curpct" -gt 150 ] && curpct=150
+# Snap onto the slider's 5% grid, or --enforce-step rejects the start value.
+curpct=$(( (curpct + 2) / 5 * 5 ))
+
+pct=$(yad --scale \
+    --title="Screen scale" \
+    --text="Output <b>$out</b> · native <b>${native}</b> · now <b>${curpct}%</b>
+Larger = more fits on screen, slightly softer." \
+    --min-value=100 --max-value=150 --value="$curpct" \
+    --step=5 --enforce-step \
+    --mark="${nw}x${nh}:100" \
+    --mark="$((nw * 110 / 100))x$((nh * 110 / 100)):110" \
+    --mark="$((nw * 120 / 100))x$((nh * 120 / 100)):120" \
+    --mark="$((nw * 130 / 100))x$((nh * 130 / 100)):130" \
+    --mark="$((nw * 140 / 100))x$((nh * 140 / 100)):140" \
+    --mark="$((nw * 150 / 100))x$((nh * 150 / 100)):150" \
+    --width=820 --height=150 --on-top --center \
+    --button=Apply:0 --button=Cancel:1) || exit 0
+
+case "$pct" in ''|*[!0-9]*) exit 0 ;; esac
+[ "$pct" = "$curpct" ] && exit 0
+
+# POSIX sh has no floats, so build "1.20" from integer parts.
+scale=$(printf '%s.%02d' $((pct / 100)) $((pct % 100)))
+oldscale=$(printf '%s.%02d' $((curpct / 100)) $((curpct % 100)))
+
+xrandr --output "$out" --scale "${scale}x${scale}" || die "Could not apply ${pct}% to $out."
+
+# A bad scale can leave the panel off-screen or the text unreadable, so this
+# reverts unless actively confirmed. --timeout exits non-zero when it expires.
+if ! yad --question --title="Keep this scale?" \
+        --text="Now at <b>${pct}%</b>  ($((nw * pct / 100))x$((nh * pct / 100))).\nKeep it?" \
+        --timeout=12 --timeout-indicator=bottom \
+        --button=Keep:0 --button=Revert:1 2>/dev/null; then
+    xrandr --output "$out" --scale "${oldscale}x${oldscale}"
+fi

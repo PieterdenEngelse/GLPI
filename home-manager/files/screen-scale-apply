@@ -1,0 +1,12 @@
+#!/bin/sh
+# Applies the virtual-desktop scale at login. Percent as $1, default 120.
+#
+# Separate from screen-scale-slider on purpose: that one is interactive and has
+# a revert timer, which is wrong for an autostart. This just sets the value and
+# exits, and stays silent if no output is connected yet.
+set -eu
+pct=${1:-120}
+out=$(xrandr --query 2>/dev/null | awk '/ connected/{print $1; exit}') || exit 0
+[ -n "$out" ] || exit 0
+scale=$(printf '%s.%02d' $((pct / 100)) $((pct % 100)))
+xrandr --output "$out" --scale "${scale}x${scale}" || exit 0

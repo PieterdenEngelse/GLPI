@@ -1,0 +1,22 @@
+#!/bin/sh
+# Region screenshot -> clipboard, with a notification so it is obvious it worked.
+#
+# Why this wrapper exists:
+#   xfce4-screenshooter -r on its own has no destination, so it stops and shows
+#   its "what do you want to do with this?" dialog. Adding -c removes the dialog
+#   but also removes every visible sign that anything happened, which just looks
+#   like the shortcut is broken. -c and -s cannot be combined to get both: the
+#   process hangs when given the two together.
+#
+#   notify-send is not installed on this machine (libnotify's CLI), but
+#   xfce4-notifyd is running and on the session bus, so the notification is sent
+#   with gdbus instead. That avoids installing a package for one line.
+if xfce4-screenshooter -r -c; then
+  gdbus call --session \
+    --dest org.freedesktop.Notifications \
+    --object-path /org/freedesktop/Notifications \
+    --method org.freedesktop.Notifications.Notify \
+    "Screenshot" 0 "applets-screenshooter" \
+    "Screenshot copied" "Region is on the clipboard - paste with Ctrl+V" \
+    "[]" "{}" 2000 >/dev/null 2>&1
+fi

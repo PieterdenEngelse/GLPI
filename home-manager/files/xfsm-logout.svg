@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48">
+  <!-- Yellow logout icon, source for the sized PNGs installed into
+       ~/.local/share/icons/hicolor/<size>/actions/xfsm-logout.png, which
+       override xfce4-session's own xfsm-logout for the panel actions plugin.
+       Stroke is deliberately heavy and the glyph nearly fills the canvas: the
+       stock icon has internal padding that makes it read smaller than its
+       neighbours at the same nominal icon size. -->
+  <g fill="none" stroke="#f5c211" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+    <!-- doorway: open on the right, where the arrow leaves -->
+    <path d="M25 5H6v38h19"/>
+    <!-- arrow shaft -->
+    <path d="M20 24h22"/>
+    <!-- arrowhead -->
+    <path d="M34 16l8 8-8 8"/>
+  </g>
+</svg>
