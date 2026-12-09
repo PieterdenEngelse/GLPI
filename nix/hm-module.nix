@@ -64,6 +64,10 @@ in
         Description = "glpi-inv - which GLPI inventory agents stopped reporting";
         After = [ "network-online.target" ];
         Wants = [ "network-online.target" ];
+        # Skipped, not failed, until the env file exists (see the NixOS
+        # module). %h: the user's home, as systemd expands it.
+        ConditionPathExists =
+          if cfg.environmentFile != null then cfg.environmentFile else "%h/.config/glpi-inv/env";
       };
       Service = {
         # settings and the env file come with the wrapper (common.wrapped).

@@ -3,8 +3,7 @@
 glpi-inv is one program with its web page built in. Every install does the
 same four things, whatever the platform:
 
-1. **Install** the package. It installs the service **stopped** (on NixOS
-   the module starts it, and it waits for the env file - see below).
+1. **Install** the package. It installs the service **stopped**.
 2. **Fill in the env file** - the GLPI address and an API client. Every
    setting is listed and explained in the file itself
    (`glpi-inv print-env-template` prints it again).
@@ -131,21 +130,22 @@ and `sudo nixos-rebuild switch`. The first rebuild **compiles glpi-inv from
 source** (Rust and the web UI; several minutes) - there is
 no binary cache for it yet.
 
-The module starts the service right away. Until the env file exists it
-fails and retries every 5 seconds, logging `config file /etc/glpi-inv/env
-does not exist` - expected at this point. Create the file (the module has
-made `/etc/glpi-inv` already):
+The service is installed but not started: until `/etc/glpi-inv/env`
+exists, systemd skips it (`systemctl status glpi-inv` says the condition
+was not met) - nothing has failed. Create the file (the module has made
+`/etc/glpi-inv` already), check it, and start the service:
 
 ```sh
 glpi-inv print-env-template | sudo tee /etc/glpi-inv/env >/dev/null
 sudo chmod 0640 /etc/glpi-inv/env && sudo chgrp glpi-inv /etc/glpi-inv/env
 sudoedit /etc/glpi-inv/env           # fill in the four GLPI_* credential lines
 sudo -u glpi-inv glpi-inv check-config
+sudo systemctl start glpi-inv
 ```
 
-The service starts by itself within a few seconds of the file being there;
-open <http://127.0.0.1:3200/>. `check-config` run like this checks exactly
-what the service runs, `settings` included.
+Then open <http://127.0.0.1:3200/>. From now on it starts at every boot.
+`check-config` run like this checks exactly what the service runs,
+`settings` included.
 
 Credentials go in that file, never in `settings`: settings are copied into
 the world-readable Nix store, and the module refuses credential keys there.

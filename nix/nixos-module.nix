@@ -7,7 +7,8 @@
 #   };
 #   # credentials: /etc/glpi-inv/env, mode 0640 root:glpi-inv, written by you
 #   # (or by sops/agenix), never by Nix. `glpi-inv print-env-template` shows
-#   # every key.
+#   # every key. Until that file exists the service is skipped, not failed;
+#   # after writing it: systemctl start glpi-inv.
 #
 # Runs as the static `glpi-inv` user, not DynamicUser: MariaDB's unix_socket
 # login matches the OS user NAME, and `print-db-sql` creates
@@ -93,6 +94,14 @@ in
       wantedBy = [ "multi-user.target" ];
       after = [ "network-online.target" ] ++ lib.optional config.services.mysql.enable "mysql.service";
       wants = [ "network-online.target" ];
+      # Installed but not started until the env file exists - the same
+      # "stopped until configured" as the Linux packages and the MSI. A
+      # failed condition SKIPS the unit; without it the service failed
+      # during `nixos-rebuild switch` (no env file yet), and the switch
+      # ended in "exit status 4" (found on this laptop, 2026-12-09). Not a
+      # path unit: PathExists= would re-start the service after every
+      # `systemctl stop` while the file exists.
+      unitConfig.ConditionPathExists = lib.mkIf (cfg.environmentFile != null) cfg.environmentFile;
       serviceConfig = {
         User = "glpi-inv";
         Group = "glpi-inv";

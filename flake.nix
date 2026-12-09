@@ -229,11 +229,14 @@
         in
         {
           nixos-module = pkgs.testers.runNixOSTest (import ./nix/vm-test.nix self);
+          nixos-module-switch = pkgs.testers.runNixOSTest (import ./nix/switch-test.nix self);
 
           hm-module = pkgs.runCommand "glpi-inv-hm-module-check" { } ''
             unit=${hm}/home-files/.config/systemd/user/glpi-inv.service
             cat $unit
             grep -q '^WantedBy=default.target$' $unit
+            # skipped, not failed, until the env file exists
+            grep -q '^ConditionPathExists=%h/.config/glpi-inv/env$' $unit
             # ExecStart is the wrapper that carries `settings`, and it is the
             # same glpi-inv the profile puts on PATH (nix/common.nix: one
             # definition for the service and the shell).

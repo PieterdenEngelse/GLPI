@@ -149,7 +149,7 @@ dist-gen:
 #
 # Test the NixOS and Home Manager modules.
 check-modules:
-    nix build .#checks.x86_64-linux.hm-module .#checks.x86_64-linux.nixos-module -L --no-link
+    nix build .#checks.x86_64-linux.hm-module .#checks.x86_64-linux.nixos-module .#checks.x86_64-linux.nixos-module-switch -L --no-link
 
 # Stage the Linux release inputs into dist/stage/linux: the static binary
 # (UI embedded) and the env template it prints. Both are what dist/files.toml
