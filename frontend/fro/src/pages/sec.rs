@@ -348,72 +348,106 @@ fn ServiceRow(svc: api::StatusService, overall: String) -> Element {
     }
 }
 
-/// What stands between a password guess and an account: GLPI's login, the
-/// OpenLDAP directory behind it, and the planned LDAP password-change page.
+/// The Login Limits text, shared by the panel below and the "Login limits"
+/// info button on /admin/ldap, so the two never drift apart. A link to the
+/// panel could not work: Login sessions above it loads later and grows by
+/// hundreds of rows, pushing the panel away after any jump.
 ///
 /// Static text, not a live check: every line was read from the GLPI 12.0.1
 /// source or this install on 2026-12-08 (see ~/docs/gl-ldap-plan.md). A
 /// setting changed since then is not reflected here, which the subtitle says.
-#[component]
-fn LoginLimitsPanel() -> Element {
-    // (limit, where, state, detail). State uses the page's three badges:
-    // "ok" in force, "attention" absent, anything else (here "planned") unknown.
-    let rows: [(&str, &str, &str, &str); 8] = [
-        (
-            "Delay or lockout after a wrong password",
-            "GLPI login",
-            "attention",
-            "None. Nothing in Auth.php, AuthLDAP.php or front/login.php slows or blocks \
+const LOGIN_LIMITS_INTRO: &str =
+    "What limits a password guess against GLPI and the LDAP directory behind it. \
+     GLPI changes an LDAP password nowhere, so a password-change page is planned; \
+     its four limits are listed as planned, not as in force. Read from GLPI 12.0.1 \
+     and this install on 2026-12-08: a setting changed since then is not reflected.";
+
+/// (limit, where, state, detail). State uses the page's three badges: "ok" in
+/// force, "attention" absent, anything else (here "planned") unknown.
+const LOGIN_LIMITS: [(&str, &str, &str, &str); 8] = [
+    (
+        "Delay or lockout after a wrong password",
+        "GLPI login",
+        "attention",
+        "None. Nothing in Auth.php, AuthLDAP.php or front/login.php slows or blocks \
              repeated failures, for internal and LDAP accounts alike.",
-        ),
-        (
-            "Cross-site request protection",
-            "GLPI login",
-            "ok",
-            "Header-based, not a form token: every POST is checked against the browser's \
+    ),
+    (
+        "Cross-site request protection",
+        "GLPI login",
+        "ok",
+        "Header-based, not a form token: every POST is checked against the browser's \
              Sec-Fetch-Site header, or Origin for older browsers (CheckCsrfListener). The \
              login form carries no token.",
-        ),
-        (
-            "Password rules",
-            "GLPI internal accounts",
-            "attention",
-            "Configured (8 characters, capital, letter, number, symbol) but not enforced: \
+    ),
+    (
+        "Password rules",
+        "GLPI internal accounts",
+        "attention",
+        "Configured (8 characters, capital, letter, number, symbol) but not enforced: \
              use_password_security is off. They would not cover LDAP accounts anyway.",
-        ),
-        (
-            "Password policy",
-            "OpenLDAP directory",
-            "attention",
-            "None: no ppolicy overlay, so no minimum length, history or lockout. The \
+    ),
+    (
+        "Password policy",
+        "OpenLDAP directory",
+        "attention",
+        "None: no ppolicy overlay, so no minimum length, history or lockout. The \
              directory listens on 127.0.0.1 only, so guesses arrive through GLPI's login \
              or from this machine.",
-        ),
-        (
-            "POST only",
-            "Password-change page (planned)",
-            "planned",
-            "The page answers a change only on POST, never on a GET with values in the URL.",
-        ),
-        (
-            "Per-session form token",
-            "Password-change page (planned)",
-            "planned",
-            "A token tied to the session, so a form posted from another site is refused.",
-        ),
-        (
-            "Minimum length",
-            "Password-change page (planned)",
-            "planned",
-            "A new password below the minimum is refused before it reaches the directory.",
-        ),
-        (
-            "Delay after a wrong password",
-            "Password-change page (planned)",
-            "planned",
-            "A short pause after a wrong current password, so guessing through the page is slow.",
-        ),
-    ];
+    ),
+    (
+        "POST only",
+        "Password-change page (planned)",
+        "planned",
+        "The page answers a change only on POST, never on a GET with values in the URL.",
+    ),
+    (
+        "Per-session form token",
+        "Password-change page (planned)",
+        "planned",
+        "A token tied to the session, so a form posted from another site is refused.",
+    ),
+    (
+        "Minimum length",
+        "Password-change page (planned)",
+        "planned",
+        "A new password below the minimum is refused before it reaches the directory.",
+    ),
+    (
+        "Delay after a wrong password",
+        "Password-change page (planned)",
+        "planned",
+        "A short pause after a wrong current password, so guessing through the page is slow.",
+    ),
+];
+
+/// The badge word for a Login Limits state, in the popup's headings.
+fn limit_state_word(state: &str) -> &'static str {
+    match state {
+        "planned" => "planned",
+        s => badge_for(s).1,
+    }
+}
+
+/// Login Limits as info-button sections, for /admin/ldap.
+pub fn login_limits_info() -> (String, Vec<InfoSection>) {
+    let sections = LOGIN_LIMITS
+        .iter()
+        .map(|(limit, place, state, detail)| {
+            InfoSection::new(
+                &format!("{limit} \u{2013} {place} ({})", limit_state_word(state)),
+                detail,
+            )
+        })
+        .collect();
+    (LOGIN_LIMITS_INTRO.to_string(), sections)
+}
+
+/// What stands between a password guess and an account: GLPI's login, the
+/// OpenLDAP directory behind it, and the planned LDAP password-change page.
+#[component]
+fn LoginLimitsPanel() -> Element {
+    let rows = LOGIN_LIMITS;
 
     rsx! {
         Panel {
@@ -461,24 +495,42 @@ fn LoginLimitsPanel() -> Element {
 /// Static text, like Login Limits: the commands match the OpenLDAP setup in
 /// /etc/nixos/openldap.nix (dc=example,dc=local, ldapi admin as root, users
 /// may write their own userPassword) as of 2026-12-08.
+const LDAP_PASSWORD_INTRO: &str =
+    "Accounts that log in through the LDAP directory (pde, inv, user1) keep their \
+     password in OpenLDAP, not in GLPI, and GLPI cannot change it. Use ldappasswd \
+     on this machine; the new password works in GLPI at the next login. Both \
+     commands ask questions, so run them in a terminal of your own. Replace \
+     <login> with the account name, for example uid=inv.";
+
+/// (who, when, command). Both prompt with -S, so they need a terminal of
+/// their own; a non-interactive runner cannot answer the prompts.
+const LDAP_PASSWORD_OPTIONS: [(&str, &str, &str); 2] = [
+    (
+        "The user, own password",
+        "Knows the current password. No sudo: the directory lets every user change \
+             their own password. -S asks for the new one twice, -W then for the current one.",
+        "ldappasswd -x -H ldap://127.0.0.1 -D uid=<login>,ou=people,dc=example,dc=local -W -S",
+    ),
+    (
+        "Root, any account",
+        "Forgotten password or a reset. Needs no current password: root on the ldapi \
+             socket has full control. -S asks for the new one twice.",
+        "sudo ldappasswd -Y EXTERNAL -H ldapi:/// -S uid=<login>,ou=people,dc=example,dc=local",
+    ),
+];
+
+/// LDAP password change as info-button sections, for /admin/ldap.
+pub fn ldap_password_info() -> (String, Vec<InfoSection>) {
+    let sections = LDAP_PASSWORD_OPTIONS
+        .iter()
+        .map(|(who, when, cmd)| InfoSection::new(who, &format!("{when}\n\n{cmd}")))
+        .collect();
+    (LDAP_PASSWORD_INTRO.to_string(), sections)
+}
+
 #[component]
 fn LdapPasswordPanel() -> Element {
-    // (who, when, command). Both prompt with -S, so they need a terminal of
-    // their own; a non-interactive runner cannot answer the prompts.
-    let options: [(&str, &str, &str); 2] = [
-        (
-            "The user, own password",
-            "Knows the current password. No sudo: the directory lets every user change \
-             their own password. -S asks for the new one twice, -W then for the current one.",
-            "ldappasswd -x -H ldap://127.0.0.1 -D uid=<login>,ou=people,dc=example,dc=local -W -S",
-        ),
-        (
-            "Root, any account",
-            "Forgotten password or a reset. Needs no current password: root on the ldapi \
-             socket has full control. -S asks for the new one twice.",
-            "sudo ldappasswd -Y EXTERNAL -H ldapi:/// -S uid=<login>,ou=people,dc=example,dc=local",
-        ),
-    ];
+    let options = LDAP_PASSWORD_OPTIONS;
 
     rsx! {
         Panel {

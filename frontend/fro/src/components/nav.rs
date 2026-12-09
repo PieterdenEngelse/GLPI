@@ -102,11 +102,6 @@ pub const VARS_SUBS: [(&str, &str); 4] = [
 pub fn destinations() -> Vec<Dest> {
     vec![
         Dest {
-            route: Route::Setup {},
-            label: "Setup",
-            in_header: true,
-        },
-        Dest {
             route: Route::Agents {},
             label: "Agents",
             in_header: true,
@@ -187,6 +182,11 @@ pub fn destinations() -> Vec<Dest> {
         Dest {
             route: Route::Reports {},
             label: "Reports",
+            in_header: true,
+        },
+        Dest {
+            route: Route::Setup {},
+            label: "Setup",
             in_header: true,
         },
         // Empty log: the bare page, which falls back to the first file.

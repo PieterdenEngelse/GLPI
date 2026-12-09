@@ -395,6 +395,24 @@ pub fn AdminLdap() -> Element {
                     ],
                     links: vec![InfoLink::new("LDAP directories", "front/authldap.php")],
                 }
+                // Same text as the Login Limits and LDAP password change panels
+                // on /sec, shown here in place: a link to those panels lands
+                // in the wrong spot, because Login sessions above them loads
+                // later and grows by hundreds of rows.
+                " \u{b7} "
+                InfoButton {
+                    label: Some("Login limits".to_string()),
+                    title: "Login limits".to_string(),
+                    body: crate::pages::sec::login_limits_info().0,
+                    sections: crate::pages::sec::login_limits_info().1,
+                }
+                " \u{b7} "
+                InfoButton {
+                    label: Some("LDAP password change".to_string()),
+                    title: "LDAP password change".to_string(),
+                    body: crate::pages::sec::ldap_password_info().0,
+                    sections: crate::pages::sec::ldap_password_info().1,
+                }
             }
             p { class: "text-base-content/60", "Nothing here yet." }
         }
