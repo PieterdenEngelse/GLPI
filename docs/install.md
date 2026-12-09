@@ -96,8 +96,8 @@ complete minimal shape; with an existing flake, add the two marked lines:
 {
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
-    # added - the module is on the `installers` branch until it is merged:
-    glpi-inv.url = "github:PieterdenEngelse/GLPI/installers";
+    # added:
+    glpi-inv.url = "github:PieterdenEngelse/GLPI";
   };
 
   outputs = { nixpkgs, glpi-inv, ... }: {
