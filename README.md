@@ -266,12 +266,12 @@ lists every setting), run `glpi-inv check-config`, then start the service.
 How to install, per platform: [docs/install.md](docs/install.md). Backing up,
 removing and restoring: [docs/backup-restore.md](docs/backup-restore.md).
 
-**Windows status: tested on Windows 11.** The service, its ACLs, upgrade,
-uninstall and the zip passed [docs/windows-checklist.md](docs/windows-checklist.md)
-with the earlier, wizard-less MSI (not its reboot step). The current MSI's
-"GLPI server" option is tested end to end: GLPI installed, and the dashboard
-logged in to it through both APIs and listing agents. Its upgrade, repair and
-untick-under-Modify paths (checklist section 7) are not run yet. The MSI is built with WiX v5 on Windows
+**Windows status: tested on Windows 11.** The service, its ACLs and the zip
+passed [docs/windows-checklist.md](docs/windows-checklist.md) (all but the
+reboot step); the MSI's "GLPI server" option passed its section 7: install,
+upgrade, repair, unticking and re-ticking it under Modify, uninstall, and a
+dashboard-only install - GLPI's data and passwords kept throughout, and the
+dashboard logged in to GLPI through both APIs and listing agents. The MSI is built with WiX v5 on Windows
 (`scripts\build-msi.ps1`), because its setup page has a checkbox and wixl,
 which builds on Linux, cannot make dialogs. It is unsigned, so SmartScreen
 will warn.

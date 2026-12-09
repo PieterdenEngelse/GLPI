@@ -61,6 +61,9 @@
       <Component Bitness="always64">
         <File Id="f_new_oauth_client_php" Source="glpi-server/new-oauth-client.php" KeyPath="yes" />
       </Component>
+      <Component Bitness="always64">
+        <File Id="f_tz_to_sql_php" Source="glpi-server/tz-to-sql.php" KeyPath="yes" />
+      </Component>
       <Component Directory="MENUFOLDER" Bitness="always64">
         <File Id="f_glpi_url" Source="GLPI.url" KeyPath="yes" />
       </Component>
@@ -71,6 +74,28 @@
          it (backend/src/winsvc.rs). After the files, as SYSTEM. -->
     <CustomAction Id="SecureConfig" FileRef="f_binary" ExeCommand="secure-config"
                   Execute="deferred" Impersonate="no" Return="check" />
+
+    <!-- An upgrade must leave glpi-inv as it found it. The old version's
+         ServiceControl stops the service and nothing started it again (found
+         by docs/windows-checklist.md). So the OLD version, while an upgrade
+         removes it (UPGRADINGPRODUCTCODE), notes whether glpi-inv runs - a
+         marker file, written before its StopServices - and the NEW version
+         starts it after its own services are installed if the marker is
+         there. Not in the new version's transaction: RemoveExistingProducts
+         must follow InstallInitialize immediately (error 2613), so nothing
+         of the new version runs before the old one is gone. Upgrades FROM a
+         build without this action leave glpi-inv stopped, as before. A repair
+         (REINSTALL) stops it the same way, and does both in one transaction.
+         A fresh install never starts it. cmd.exe, not
+         PowerShell: braces mean something in an MSI formatted string. -->
+    <SetProperty Id="GlpiInvRecordState" Sequence="execute" Before="GlpiInvRecordState"
+                 Value="&quot;[System64Folder]cmd.exe&quot; /c sc.exe query glpi-inv | find &quot;RUNNING&quot; &gt;nul &amp;&amp; type nul &gt; &quot;[DATAFOLDER].was-running&quot;" />
+    <SetProperty Id="GlpiInvRestart" Sequence="execute" Before="GlpiInvRestart"
+                 Value="&quot;[System64Folder]cmd.exe&quot; /c if exist &quot;[DATAFOLDER].was-running&quot; (del &quot;[DATAFOLDER].was-running&quot; &amp; sc.exe start glpi-inv)" />
+    <CustomAction Id="GlpiInvRecordState" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
+                  Execute="deferred" Impersonate="no" Return="ignore" />
+    <CustomAction Id="GlpiInvRestart" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
+                  Execute="deferred" Impersonate="no" Return="ignore" />
 
     <!-- glpi-server.ps1, as SYSTEM, through WixQuietExec: no console window,
          and its output goes into the MSI log (msiexec /l*v). Deferred custom
@@ -162,23 +187,28 @@
                   Execute="deferred" Impersonate="no" Return="ignore" />
 
     <InstallExecuteSequence>
+      <Custom Action="GlpiInvRecordState" Before="StopServices" Condition="UPGRADINGPRODUCTCODE OR REINSTALL" />
+      <Custom Action="GlpiInvRestart" After="StartServices" Condition="(WIX_UPGRADE_DETECTED OR REINSTALL) AND NOT REMOVE" />
       <Custom Action="SecureConfig" After="InstallFiles" Condition="NOT REMOVE" />
-      <!-- Being installed, repaired or upgraded (feature action = local).
+      <!-- Being installed or upgraded (feature action = local), or repaired:
+           a repair's feature action is "reinstall", not local, so REINSTALL
+           with the feature installed counts too - re-running setup is what
+           lets a repair fix the services. Data and passwords stay.
            After SecureConfig: the script fills the env file it creates. The
            rollback action comes first, as Windows Installer requires. -->
-      <Custom Action="GlpiServerRollback" After="SecureConfig" Condition="&amp;GlpiServer=3" />
-      <Custom Action="GlpiServerPrepare" After="GlpiServerRollback" Condition="&amp;GlpiServer=3" />
-      <Custom Action="GlpiServerPhp" After="GlpiServerPrepare" Condition="&amp;GlpiServer=3" />
-      <Custom Action="GlpiServerMariadb" After="GlpiServerPhp" Condition="&amp;GlpiServer=3" />
-      <Custom Action="GlpiServerNginx" After="GlpiServerMariadb" Condition="&amp;GlpiServer=3" />
-      <Custom Action="GlpiServerWinsw" After="GlpiServerNginx" Condition="&amp;GlpiServer=3" />
-      <Custom Action="GlpiServerGlpi" After="GlpiServerWinsw" Condition="&amp;GlpiServer=3" />
-      <Custom Action="GlpiServerDatabase" After="GlpiServerGlpi" Condition="&amp;GlpiServer=3" />
-      <Custom Action="GlpiServerSchema" After="GlpiServerDatabase" Condition="&amp;GlpiServer=3" />
-      <Custom Action="GlpiServerAccounts" After="GlpiServerSchema" Condition="&amp;GlpiServer=3" />
-      <Custom Action="GlpiServerPhpService" After="GlpiServerAccounts" Condition="&amp;GlpiServer=3" />
-      <Custom Action="GlpiServerWeb" After="GlpiServerPhpService" Condition="&amp;GlpiServer=3" />
-      <Custom Action="GlpiServerConnect" After="GlpiServerWeb" Condition="&amp;GlpiServer=3" />
+      <Custom Action="GlpiServerRollback" After="SecureConfig" Condition="&amp;GlpiServer=3 OR (REINSTALL AND !GlpiServer=3)" />
+      <Custom Action="GlpiServerPrepare" After="GlpiServerRollback" Condition="&amp;GlpiServer=3 OR (REINSTALL AND !GlpiServer=3)" />
+      <Custom Action="GlpiServerPhp" After="GlpiServerPrepare" Condition="&amp;GlpiServer=3 OR (REINSTALL AND !GlpiServer=3)" />
+      <Custom Action="GlpiServerMariadb" After="GlpiServerPhp" Condition="&amp;GlpiServer=3 OR (REINSTALL AND !GlpiServer=3)" />
+      <Custom Action="GlpiServerNginx" After="GlpiServerMariadb" Condition="&amp;GlpiServer=3 OR (REINSTALL AND !GlpiServer=3)" />
+      <Custom Action="GlpiServerWinsw" After="GlpiServerNginx" Condition="&amp;GlpiServer=3 OR (REINSTALL AND !GlpiServer=3)" />
+      <Custom Action="GlpiServerGlpi" After="GlpiServerWinsw" Condition="&amp;GlpiServer=3 OR (REINSTALL AND !GlpiServer=3)" />
+      <Custom Action="GlpiServerDatabase" After="GlpiServerGlpi" Condition="&amp;GlpiServer=3 OR (REINSTALL AND !GlpiServer=3)" />
+      <Custom Action="GlpiServerSchema" After="GlpiServerDatabase" Condition="&amp;GlpiServer=3 OR (REINSTALL AND !GlpiServer=3)" />
+      <Custom Action="GlpiServerAccounts" After="GlpiServerSchema" Condition="&amp;GlpiServer=3 OR (REINSTALL AND !GlpiServer=3)" />
+      <Custom Action="GlpiServerPhpService" After="GlpiServerAccounts" Condition="&amp;GlpiServer=3 OR (REINSTALL AND !GlpiServer=3)" />
+      <Custom Action="GlpiServerWeb" After="GlpiServerPhpService" Condition="&amp;GlpiServer=3 OR (REINSTALL AND !GlpiServer=3)" />
+      <Custom Action="GlpiServerConnect" After="GlpiServerWeb" Condition="&amp;GlpiServer=3 OR (REINSTALL AND !GlpiServer=3)" />
       <!-- Being removed - unticked under Modify, or the whole product
            uninstalled - but NOT the old version's removal during a major
            upgrade: the new version's install keeps the services and data.
