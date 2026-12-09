@@ -90,7 +90,6 @@ fn blurb(route: &Route) -> &'static str {
         Route::Home {} => "This page.",
         Route::Setup {} => "Maintenance and other setup.",
         Route::Agents {} => "Which inventory agents have stopped reporting. The reason this app exists.",
-        Route::Computers {} => "Every machine GLPI holds, and which of them no agent speaks for.",
         Route::Status {} => "The GLPI identity this app reads with, and what it is allowed to see.",
         Route::Admin {} => "Administration: users and groups, GLPI's rules, and the logout settings.",
         Route::Screens { .. } => "GLPI's own screens: custom fields, definitions, rights, and how to change them.",

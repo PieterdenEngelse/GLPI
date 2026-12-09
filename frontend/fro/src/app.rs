@@ -10,10 +10,10 @@
 //! before the router ever ran.
 use crate::components::{GlobalErrorBar, Header, LoginScreen, Sidebar, SidebarOpen};
 use crate::pages::{
-    About, Admin, AdminAuthorizations, AdminEntities, AdminLdap, AdminProfiles, Agents, Computers,
-    Db, Home, Inv, InvGeneral, InvHardware, InvIcons, InvNetwork, InvRefused, InvSoftware, Logs,
-    Netw, NetwProxy, PageNotFound, Perf, PerfHistory, PerfNginx, PerfPhp, Php, Reports, Rights,
-    Rules, Screens, Sec, Setup, Status, TemplateForm, TemplateMessage, TemplateRow, TemplateValues,
+    About, Admin, AdminAuthorizations, AdminEntities, AdminLdap, AdminProfiles, Agents, Db, Home,
+    Inv, InvGeneral, InvHardware, InvIcons, InvNetwork, InvRefused, InvSoftware, Logs, Netw,
+    NetwProxy, PageNotFound, Perf, PerfHistory, PerfNginx, PerfPhp, Php, Reports, Rights, Rules,
+    Screens, Sec, Setup, Status, TemplateForm, TemplateMessage, TemplateRow, TemplateValues,
 };
 use dioxus::prelude::*;
 use dioxus_router::{use_route, Outlet, Routable, Router};
@@ -33,8 +33,9 @@ pub enum Route {
         Setup {},
         #[route("/agents")]
         Agents {},
-        #[route("/computers")]
-        Computers {},
+        // Was its own page; merged into /inv/hardware. Kept as a redirect
+        // so bookmarks and pasted links still land somewhere.
+        #[redirect("/computers", || Route::InvHardware {})]
         #[route("/status")]
         Status {},
         // After Status, matching the header.
@@ -169,7 +170,6 @@ impl Route {
             Route::Home {} => "Home",
             Route::Setup {} => "Setup",
             Route::Agents {} => "Agents",
-            Route::Computers {} => "Computers",
             Route::Status {} => "Status",
             Route::Admin {} => "Admin",
             Route::AdminEntities {} => "Entities",

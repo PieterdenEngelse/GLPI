@@ -1,7 +1,6 @@
 pub mod about;
 pub mod admin;
 pub mod agents;
-pub mod computers;
 pub mod db;
 pub mod home;
 pub mod icon_data;
@@ -26,7 +25,6 @@ pub mod templates;
 pub use about::About;
 pub use admin::{Admin, AdminAuthorizations, AdminEntities, AdminLdap, AdminProfiles};
 pub use agents::Agents;
-pub use computers::Computers;
 pub use db::Db;
 pub use home::Home;
 pub use icons::InvIcons;

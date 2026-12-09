@@ -107,11 +107,6 @@ pub fn destinations() -> Vec<Dest> {
             in_header: true,
         },
         Dest {
-            route: Route::Computers {},
-            label: "Computers",
-            in_header: true,
-        },
-        Dest {
             route: Route::Status {},
             label: "Status",
             in_header: true,

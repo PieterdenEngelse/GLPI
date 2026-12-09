@@ -59,8 +59,8 @@ pub fn StatRow(agents: Vec<AgentStatus>) -> Element {
                        machines whose run happened to drift past the hour. It proves that \
                        contact was made, not that anything useful arrived. GLPI records the \
                        check-in separately from the inventory it carries, so an agent can be \
-                       counted here while the machine's details sit unchanged; the Computers \
-                       page shows when each record was last actually updated."
+                       counted here while the machine's details sit unchanged; Inv > Hardware \
+                       shows when each record was last actually updated."
                     .to_string(),
                 links: vec![InfoLink::new("Agents", "front/agent.php")],
             }

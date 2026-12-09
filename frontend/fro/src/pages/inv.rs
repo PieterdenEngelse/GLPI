@@ -26,7 +26,7 @@
 //! Sizes are GLPI's own units - megabytes for disks and memory, megahertz for
 //! processors - converted for display here and nowhere else, so what the
 //! backend serves still matches what GLPI stores.
-use crate::api::{self, Dropdown, HardwareRow, NetworkRow, SoftwareRow};
+use crate::api::{self, ComputerStatus, Dropdown, HardwareRow, Named, NetworkRow, SoftwareRow};
 use crate::components::{InfoLink, InfoSection, Panel, RefreshControl, StatTile};
 use dioxus::prelude::*;
 use dioxus_router::Link;
@@ -90,9 +90,9 @@ pub fn Inv() -> Element {
             title: "Inventory".to_string(),
             subtitle: "Four fleet-wide views of what the agents collected".to_string(),
             info: "What the inventory agents collect, split by the kind of thing it is. Why \
-                  this is separate from Agents and Computers: Those two pages answer whether \
-                  the collecting is working - which agents report, and which machines no \
-                  agent speaks for. These four are about what was collected. A fleet can be \
+                  this is separate from Agents: That page answers whether the collecting is \
+                  working - which agents report. These four are about what was collected, \
+                  though Hardware also marks the machines no agent speaks for. A fleet can be \
                   perfectly healthy by the first measure and still hold nothing you can act \
                   on. Where these four read from: GLPI's older v1 API, unlike every other \
                   page here. Not a preference: the current API exposes components, volumes \
@@ -410,25 +410,66 @@ fn DropdownList(list: Vec<Dropdown>) -> Element {
     }
 }
 
+/// One machine on the Hardware page: GLPI's asset record and what the agents
+/// found inside it, joined on the computer's id.
+///
+/// Either half can be missing. A machine with no agent usually has no
+/// hardware rows, and that blank is the finding, so it is shown rather than
+/// dropped; a hardware row with no matching asset should not happen, but it
+/// is listed too rather than silently lost.
+#[derive(Clone, PartialEq)]
+struct Machine {
+    asset: Option<ComputerStatus>,
+    hw: Option<HardwareRow>,
+}
+
+/// The Computers page and the Hardware view, merged: whether anything keeps
+/// each machine's record current, and what that record says is inside it.
+///
+/// Two fetches rather than one joined endpoint: `/api/computers` reads v2.3
+/// and `/api/hardware` reads v1 (see two-apis.md), and either can fail on
+/// its own. Each failure gets its own message - an unreachable upstream must
+/// never render as an empty list.
 #[component]
 pub fn InvHardware() -> Element {
-    let mut rows = use_resource(|| async move { api::fetch_hardware().await });
+    let mut computers = use_resource(|| async move { api::fetch_computers().await });
+    let mut hardware = use_resource(|| async move { api::fetch_hardware().await });
 
     use_future(move || async move {
         loop {
             gloo_timers::future::TimeoutFuture::new(REFRESH_MS).await;
-            rows.restart();
+            computers.restart();
+            hardware.restart();
         }
     });
 
     rsx! {
-        match &*rows.read_unchecked() {
-            Some(Err(e)) => rsx! {
+        match (&*computers.read_unchecked(), &*hardware.read_unchecked()) {
+            (Some(Err(e)), _) => rsx! {
+                Unreachable { what: "computers".to_string(), error: e.clone() }
+            },
+            (_, Some(Err(e))) => rsx! {
                 Unreachable { what: "hardware".to_string(), error: e.clone() }
             },
-            Some(Ok(list)) => {
-                let bare = list.iter().filter(|r| r.empty).count();
-                let storage: i64 = list
+            (Some(Ok(report)), Some(Ok(hw))) => {
+                // The asset list's order (no agent first, then least recently
+                // inventoried) is the backend's and is kept.
+                let mut machines: Vec<Machine> = report
+                    .computers
+                    .iter()
+                    .map(|c| Machine {
+                        asset: Some(c.clone()),
+                        hw: hw.iter().find(|h| h.items_id == c.id).cloned(),
+                    })
+                    .collect();
+                machines.extend(
+                    hw.iter()
+                        .filter(|h| !report.computers.iter().any(|c| c.id == h.items_id))
+                        .map(|h| Machine { asset: None, hw: Some(h.clone()) }),
+                );
+                let orphans = report.computers.iter().filter(|c| c.orphaned).count();
+                let bare = hw.iter().filter(|r| r.empty).count();
+                let storage: i64 = hw
                     .iter()
                     .flat_map(|r| r.disks.iter())
                     .filter_map(|d| d.totalsize)
@@ -436,13 +477,48 @@ pub fn InvHardware() -> Element {
                 rsx! {
                     div { class: "stats stats-vertical sm:stats-horizontal mb-5 w-full border border-base-300 bg-base-100 shadow-sm",
                         StatTile {
-                            title: "Machines".to_string(),
-                            value: list.len().to_string(),
-                            desc: "with an asset record".to_string(),
-                            body: "Every computer this account can see. The same fleet the \
-                                   Computers page counts, so the two always agree."
+                            title: "Computers".to_string(),
+                            value: report.computers.len().to_string(),
+                            desc: "assets in GLPI".to_string(),
+                            body: "Machines GLPI holds as assets. Most are created by an \
+                                   inventory agent the first time it reports, which then \
+                                   keeps the record current; a record can also be created by \
+                                   hand, in which case nothing will ever update it unless an \
+                                   agent is later installed and matched to it. The count can \
+                                   surprise you, because GLPI keeps an asset after the \
+                                   machine is gone - retiring hardware does not remove it, \
+                                   somebody has to - and a rebuilt machine can produce a \
+                                   second record rather than updating the first, if the \
+                                   identity the agent reports has changed."
                                 .to_string(),
                             links: vec![InfoLink::new("Computers", "front/computer.php")],
+                        }
+                        StatTile {
+                            title: "Without an agent".to_string(),
+                            value: orphans.to_string(),
+                            alarm: orphans > 0,
+                            desc: "nothing will update these".to_string(),
+                            body: "Computers that no agent reports for. Their details are \
+                                  frozen at whatever was last recorded, and nothing will \
+                                  ever correct them. Why this is hard to spot: An agent that \
+                                  stops reporting at least goes quiet, and the Agents page \
+                                  can measure that silence. A machine with no agent never \
+                                  goes quiet - it simply never changes again, which looks \
+                                  exactly like hardware that has not changed. GLPI shows it \
+                                  beside every other asset with nothing to distinguish it. \
+                                  Common causes: The agent was never installed; it was \
+                                  removed or its package uninstalled; the machine was \
+                                  retired and the asset kept; or the record was created by \
+                                  hand and never matched to a real agent. How this is worked \
+                                  out: Each agent in GLPI points at the item it inventories. \
+                                  This counts computers that no agent points at, matching on \
+                                  the record GLPI itself stores - so it reflects GLPI's own \
+                                  linkage, not a guess based on names."
+                                .to_string(),
+                            links: vec![
+                                InfoLink::new("Computers", "front/computer.php"),
+                                InfoLink::new("Agents", "front/agent.php"),
+                            ],
                         }
                         StatTile {
                             title: "Nothing collected".to_string(),
@@ -478,82 +554,204 @@ pub fn InvHardware() -> Element {
 
                     Panel {
                         title: "Hardware".to_string(),
-                        subtitle: "Machines with nothing collected first".to_string(),
-                        info: "What the agents found inside each machine - processors, \
-                              memory, disks and the operating system on them. The columns: \
-                              Processor is the model the agent reported, with its core and \
-                              thread count and rated speed. Memory is the installed total \
-                              and how many modules make it up. Storage is the sum of every \
-                              volume and how full they are together. OS is the operating \
-                              system with its kernel version. Where it comes from: GLPI's v1 \
-                              collections, one call each for the whole fleet. The current \
-                              API serves the same facts only one machine at a time, so a \
-                              fleet view there would cost ten requests per machine instead \
-                              of ten in total. Why a figure can be missing: A blank cell \
-                              means the agent did not report that detail, not that the \
-                              machine lacks it. Virtual machines routinely report no memory \
-                              modules, and an architecture is often absent even where the \
-                              operating system is known."
+                        subtitle: "Without an agent first, then least recently inventoried".to_string(),
+                        info: "Every machine GLPI holds, whether anything keeps its record \
+                              current, and what the agents found inside it. The columns: \
+                              Agent says whether any agent reports for the machine. Type \
+                              is GLPI's computer type. OS is the operating system with its \
+                              kernel version. Processor is the model the agent reported, \
+                              with its core and thread count and rated speed. Memory is the \
+                              installed total and how many modules make it up. Storage is \
+                              the sum of every volume and how full they are together. Age \
+                              is when GLPI last changed the record. Serial comes from the \
+                              machine's firmware, so it survives a rebuild and is the most \
+                              reliable way to tell two records apart. Entity is which part \
+                              of GLPI the record lives in. Order: Machines without an agent \
+                              come first, then least recently inventoried: both are reasons \
+                              to look, and having no agent is the worse of the two because \
+                              it will never resolve on its own. Where it comes from: The \
+                              asset list is the current API; the hardware is GLPI's v1 \
+                              collections, one call each for the whole fleet, because the \
+                              current API serves those facts only one machine at a time. \
+                              Why a figure can be missing: A blank cell means the agent did \
+                              not report that detail, not that the machine lacks it. \
+                              Virtual machines routinely report no memory modules, and an \
+                              architecture is often absent even where the operating system \
+                              is known."
                             .to_string(),
-                        info_links: vec![InfoLink::new("Computers", "front/computer.php")],
+                        info_links: vec![
+                            InfoLink::new("Computers", "front/computer.php"),
+                            InfoLink::new("Agents", "front/agent.php"),
+                        ],
                         actions: rsx! {
                             RefreshControl {
                                 interval_label: REFRESH_LABEL.to_string(),
-                                on_refresh: move |_| rows.restart(),
+                                on_refresh: move |_| {
+                                    computers.restart();
+                                    hardware.restart();
+                                },
                             }
                         },
 
-                        if list.is_empty() {
+                        // What this list leaves out, stated rather than
+                        // implied. GLPI returns soft-deleted machines unless
+                        // asked not to, and a filtered list that does not say
+                        // it is filtered is the same problem as an empty list
+                        // that does not say it failed to look.
+                        match report.deleted_excluded {
+                            Some(0) => rsx! {},
+                            Some(n) => rsx! {
+                                div { class: "mb-3 text-sm text-base-content/70",
+                                    "{n} deleted machine(s) are in GLPI's trash and are not listed. "
+                                    "They are excluded because a deleted machine has no agent "
+                                    "reporting for it, so it would appear here as an orphan."
+                                }
+                            },
+                            None => rsx! {
+                                div { class: "mb-3 text-sm text-base-content/70",
+                                    "Deleted machines are excluded from this list, but how many "
+                                    "could not be established - so this is not a claim that none "
+                                    "were hidden."
+                                }
+                            },
+                        }
+
+                        if machines.is_empty() {
                             div { class: "text-base-content/60",
                                 "No computers in GLPI yet. That is different from an error: "
                                 "nothing has been inventoried."
                             }
                         } else {
-                            HardwareTable { rows: list.clone() }
+                            HardwareTable { machines }
                         }
                     }
                 }
             },
-            None => rsx! { Loading {} },
+            _ => rsx! { Loading {} },
         }
     }
 }
 
 #[component]
-fn HardwareTable(rows: Vec<HardwareRow>) -> Element {
+fn HardwareTable(machines: Vec<Machine>) -> Element {
     rsx! {
         div { class: "overflow-x-auto",
             table { class: "table table-sm",
                 thead {
                     tr {
+                        th { "Agent" }
                         th { "Computer" }
+                        th { "Type" }
                         th { "Operating system" }
                         th { "Processor" }
                         th { "Memory" }
                         th { "Storage" }
+                        th { "Age" }
+                        th { "Serial" }
+                        th { "Entity" }
                     }
                 }
                 tbody {
-                    for r in rows.iter() {
-                        tr { class: if r.empty { "bg-warning/5" } else { "" },
-                            td {
-                                div { class: "font-medium",
-                                    "{r.computer.clone().unwrap_or_else(|| \"(unnamed)\".into())}"
-                                }
-                                if r.empty {
-                                    div { class: "text-xs text-warning", "nothing collected" }
-                                }
-                            }
-                            HardwareOs { row: r.clone() }
-                            HardwareCpu { row: r.clone() }
-                            HardwareMemory { row: r.clone() }
-                            HardwareStorage { row: r.clone() }
-                        }
+                    for m in machines.iter() {
+                        HardwareLine { machine: m.clone() }
                     }
                 }
             }
         }
     }
+}
+
+#[component]
+fn HardwareLine(machine: Machine) -> Element {
+    let orphaned = machine.asset.as_ref().is_some_and(|c| c.orphaned);
+    let empty = machine.hw.as_ref().is_none_or(|h| h.empty);
+    let name = machine
+        .asset
+        .as_ref()
+        .and_then(|c| c.name.clone())
+        .or_else(|| machine.hw.as_ref().and_then(|h| h.computer.clone()))
+        .unwrap_or_else(|| "(unnamed)".into());
+    let row_class = if orphaned {
+        "bg-error/5"
+    } else if empty {
+        "bg-warning/5"
+    } else {
+        ""
+    };
+
+    rsx! {
+        tr { class: row_class,
+            td {
+                match &machine.asset {
+                    Some(c) if c.orphaned => rsx! { span { class: "badge badge-error badge-sm", "none" } },
+                    Some(_) => rsx! { span { class: "badge badge-success badge-sm", "yes" } },
+                    None => rsx! { Dash {} },
+                }
+            }
+            td {
+                div { class: "font-medium", "{name}" }
+                if let Some(c) = &machine.asset {
+                    // Skipped entirely when GLPI has neither, rather
+                    // than leaving a blank line under the name.
+                    if !Named::label(&c.manufacturer).is_empty()
+                        || !Named::label(&c.model).is_empty()
+                    {
+                        div { class: "text-xs text-base-content/60",
+                            "{Named::label(&c.manufacturer)} {Named::label(&c.model)}"
+                        }
+                    }
+                }
+                if empty {
+                    div { class: "text-xs text-warning", "nothing collected" }
+                }
+            }
+            td { class: "text-base-content/80",
+                "{machine.asset.as_ref().map(|c| Named::label(&c.kind)).unwrap_or_default()}"
+            }
+            match &machine.hw {
+                Some(h) => rsx! {
+                    HardwareOs { row: h.clone() }
+                    HardwareCpu { row: h.clone() }
+                    HardwareMemory { row: h.clone() }
+                    HardwareStorage { row: h.clone() }
+                },
+                None => rsx! {
+                    td { Dash {} }
+                    td { Dash {} }
+                    td { Dash {} }
+                    td { Dash {} }
+                },
+            }
+            // Exact timestamp on hover: Age answers the question, the raw
+            // value was the widest column and answered it worst.
+            match &machine.asset {
+                Some(c) => rsx! {
+                    td {
+                        class: "whitespace-nowrap",
+                        title: "Last inventory: {c.last_inventory_update.clone().unwrap_or_else(|| \"never\".into())}",
+                        match c.hours_since_inventory {
+                            Some(h) if h < 1 => "just now".to_string(),
+                            Some(h) if h < 48 => format!("{h}h ago"),
+                            Some(h) => format!("{}d ago", h / 24),
+                            None => "never".to_string(),
+                        }
+                    }
+                    td { class: "font-mono text-xs text-base-content/70", "{c.serial.clone().unwrap_or_default()}" }
+                    td { class: "text-base-content/70", "{Named::label(&c.entity)}" }
+                },
+                None => rsx! {
+                    td { Dash {} }
+                    td {}
+                    td {}
+                },
+            }
+        }
+    }
+}
+
+#[component]
+fn Dash() -> Element {
+    rsx! { span { class: "text-base-content/40", "-" } }
 }
 
 #[component]
