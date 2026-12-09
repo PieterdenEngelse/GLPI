@@ -1,45 +1,195 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  The glpi-inv MSI (installer plan 4.5). Built on Linux with msitools' wixl
-  by `just dist-windows`, together with dist/gen/wix-files.wxs - the files,
-  generated from dist/files.toml, including the service registration.
-  This file holds only what is not a file: identity, directories, and the
-  one custom action.
+  The glpi-inv MSI (installer plan 4.5). WiX v5, built on Windows by
+  scripts/build-msi.ps1, together with wix-files.wxs - the files, generated
+  from dist/files.toml by tools/dist-gen (a WiX v3 fragment, which
+  build-msi.ps1 converts), including the service registration.
+  This file holds what is not a file: identity, directories, the two
+  features and their custom actions, and the setup wizard.
+
+  Built with WiX, not msitools' wixl, because of the wizard: wixl cannot
+  build dialogs, and the GLPI server feature is a checkbox in one
+  (glpi-inv-ui.wxs). WiX v5 rather than v6+, which need the OSMF EULA.
 
   UpgradeCode is fixed forever (plan 2.7d): it is what makes a new version
   replace an old one instead of installing beside it.
 -->
-<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-  <Product Id="*" Name="glpi-inv" Language="1033" Version="$(var.Version)"
-           Manufacturer="glpi-inv" UpgradeCode="6A8914A4-A58C-4020-A76B-C4CD7B476B61">
-    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine"
-             Description="glpi-inv - which GLPI inventory agents stopped reporting" />
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="glpi-inv" Language="1033" Version="$(var.Version)" Manufacturer="glpi-inv"
+           UpgradeCode="6A8914A4-A58C-4020-A76B-C4CD7B476B61" InstallerVersion="500" Scope="perMachine">
+    <SummaryInformation Description="glpi-inv - which GLPI inventory agents stopped reporting" />
     <MajorUpgrade DowngradeErrorMessage="A newer glpi-inv is already installed." />
-    <Media Id="1" Cabinet="glpi_inv.cab" EmbedCab="yes" />
+    <MediaTemplate EmbedCab="yes" />
 
-    <Directory Id="TARGETDIR" Name="SourceDir">
-      <Directory Id="ProgramFiles64Folder">
-        <Directory Id="INSTALLFOLDER" Name="glpi-inv" />
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="glpi-inv">
+        <Directory Id="SERVERFOLDER" Name="server" />
       </Directory>
-      <Directory Id="CommonAppDataFolder">
-        <Directory Id="DATAFOLDER" Name="glpi-inv" />
-      </Directory>
-      <Directory Id="ProgramMenuFolder">
-        <Directory Id="MENUFOLDER" Name="glpi-inv" />
-      </Directory>
-    </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="CommonAppDataFolder">
+      <Directory Id="DATAFOLDER" Name="glpi-inv" />
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="MENUFOLDER" Name="glpi-inv" />
+    </StandardDirectory>
+
+    <!-- The dashboard: always installed (AllowAbsent="no" greys out its box). -->
+    <Feature Id="Main" Title="glpi-inv dashboard" Level="1" AllowAbsent="no" Display="expand"
+             Description="The glpi-inv service and its web page (http://127.0.0.1:3200/): which GLPI inventory agents stopped reporting.">
+      <ComponentGroupRef Id="GlpiInvFiles" />
+
+      <!-- GLPI on this PC. Level 1 = ticked by default; untick it to point
+           glpi-inv at a GLPI elsewhere. The MSI installs only the setup
+           script; the script downloads GLPI, PHP, MariaDB and nginx, each
+           pinned by version and sha256 (glpi-server/glpi-server.json). -->
+      <Feature Id="GlpiServer" Title="GLPI server" Level="1" AllowAbsent="yes"
+               Description="Also installs GLPI 12 on this PC, with PHP 8.4, MariaDB 11.8 and nginx, at http://localhost:8080/ - and sets glpi-inv up to use it. Downloads about 270 MB during setup (internet needed). The database and GLPI's files are kept on uninstall, in C:\ProgramData\GLPI.">
+        <ComponentGroupRef Id="GlpiServerFiles" />
+      </Feature>
+    </Feature>
+
+    <ComponentGroup Id="GlpiServerFiles" Directory="SERVERFOLDER">
+      <Component Bitness="always64">
+        <File Id="f_glpi_server_ps1" Source="glpi-server/glpi-server.ps1" KeyPath="yes" />
+      </Component>
+      <Component Bitness="always64">
+        <File Id="f_glpi_server_json" Source="glpi-server/glpi-server.json" KeyPath="yes" />
+      </Component>
+      <Component Bitness="always64">
+        <File Id="f_php_pool_ps1" Source="glpi-server/php-pool.ps1" KeyPath="yes" />
+      </Component>
+      <Component Bitness="always64">
+        <File Id="f_new_oauth_client_php" Source="glpi-server/new-oauth-client.php" KeyPath="yes" />
+      </Component>
+      <Component Directory="MENUFOLDER" Bitness="always64">
+        <File Id="f_glpi_url" Source="GLPI.url" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
 
     <!-- %ProgramData%'s default ACL lets every user read below it, and the
          env file holds credentials: `glpi-inv.exe secure-config` restricts
          it (backend/src/winsvc.rs). After the files, as SYSTEM. -->
-    <CustomAction Id="SecureConfig" FileKey="f_binary" ExeCommand="secure-config"
+    <CustomAction Id="SecureConfig" FileRef="f_binary" ExeCommand="secure-config"
                   Execute="deferred" Impersonate="no" Return="check" />
+
+    <!-- glpi-server.ps1, as SYSTEM, through WixQuietExec: no console window,
+         and its output goes into the MSI log (msiexec /l*v). Deferred custom
+         actions read their command line from the property of the same name.
+         The script finds its own folder ($PSScriptRoot), so no path argument
+         ends in a backslash that would escape its closing quote. -->
+    <!-- install runs as 12 actions, one per step of the script, so the
+         progress dialog can say what is happening (ProgressText below):
+         WixQuietExec cannot report progress from inside one action. -->
+    <SetProperty Id="GlpiServerPrepare" Sequence="execute" Before="GlpiServerPrepare"
+                 Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[#f_glpi_server_ps1]&quot; install prepare" />
+    <SetProperty Id="GlpiServerPhp" Sequence="execute" Before="GlpiServerPhp"
+                 Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[#f_glpi_server_ps1]&quot; install php" />
+    <SetProperty Id="GlpiServerMariadb" Sequence="execute" Before="GlpiServerMariadb"
+                 Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[#f_glpi_server_ps1]&quot; install mariadb" />
+    <SetProperty Id="GlpiServerNginx" Sequence="execute" Before="GlpiServerNginx"
+                 Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[#f_glpi_server_ps1]&quot; install nginx" />
+    <SetProperty Id="GlpiServerWinsw" Sequence="execute" Before="GlpiServerWinsw"
+                 Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[#f_glpi_server_ps1]&quot; install winsw" />
+    <SetProperty Id="GlpiServerGlpi" Sequence="execute" Before="GlpiServerGlpi"
+                 Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[#f_glpi_server_ps1]&quot; install glpi" />
+    <SetProperty Id="GlpiServerDatabase" Sequence="execute" Before="GlpiServerDatabase"
+                 Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[#f_glpi_server_ps1]&quot; install database" />
+    <SetProperty Id="GlpiServerSchema" Sequence="execute" Before="GlpiServerSchema"
+                 Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[#f_glpi_server_ps1]&quot; install schema" />
+    <SetProperty Id="GlpiServerAccounts" Sequence="execute" Before="GlpiServerAccounts"
+                 Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[#f_glpi_server_ps1]&quot; install accounts" />
+    <SetProperty Id="GlpiServerPhpService" Sequence="execute" Before="GlpiServerPhpService"
+                 Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[#f_glpi_server_ps1]&quot; install php-service" />
+    <SetProperty Id="GlpiServerWeb" Sequence="execute" Before="GlpiServerWeb"
+                 Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[#f_glpi_server_ps1]&quot; install web" />
+    <SetProperty Id="GlpiServerConnect" Sequence="execute" Before="GlpiServerConnect"
+                 Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[#f_glpi_server_ps1]&quot; install connect" />
+    <SetProperty Id="GlpiServerRollback" Sequence="execute" Before="GlpiServerRollback"
+                 Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[#f_glpi_server_ps1]&quot; rollback" />
+    <SetProperty Id="GlpiServerUninstall" Sequence="execute" Before="GlpiServerUninstall"
+                 Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[#f_glpi_server_ps1]&quot; uninstall" />
+    <CustomAction Id="GlpiServerPrepare" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
+                  Execute="deferred" Impersonate="no" Return="check" />
+    <CustomAction Id="GlpiServerPhp" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
+                  Execute="deferred" Impersonate="no" Return="check" />
+    <CustomAction Id="GlpiServerMariadb" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
+                  Execute="deferred" Impersonate="no" Return="check" />
+    <CustomAction Id="GlpiServerNginx" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
+                  Execute="deferred" Impersonate="no" Return="check" />
+    <CustomAction Id="GlpiServerWinsw" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
+                  Execute="deferred" Impersonate="no" Return="check" />
+    <CustomAction Id="GlpiServerGlpi" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
+                  Execute="deferred" Impersonate="no" Return="check" />
+    <CustomAction Id="GlpiServerDatabase" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
+                  Execute="deferred" Impersonate="no" Return="check" />
+    <CustomAction Id="GlpiServerSchema" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
+                  Execute="deferred" Impersonate="no" Return="check" />
+    <CustomAction Id="GlpiServerAccounts" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
+                  Execute="deferred" Impersonate="no" Return="check" />
+    <CustomAction Id="GlpiServerPhpService" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
+                  Execute="deferred" Impersonate="no" Return="check" />
+    <CustomAction Id="GlpiServerWeb" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
+                  Execute="deferred" Impersonate="no" Return="check" />
+    <CustomAction Id="GlpiServerConnect" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
+                  Execute="deferred" Impersonate="no" Return="check" />
+
+    <!-- The "Status:" line under the progress bar while each action runs.
+         One line in ProgressDlg: keep them short or they are cut off. -->
+    <UI>
+      <ProgressText Action="SecureConfig" Message="Protecting the settings file" />
+      <ProgressText Action="GlpiServerPrepare" Message="GLPI 1/12: checking ports and the C++ runtime" />
+      <ProgressText Action="GlpiServerPhp" Message="GLPI 2/12: downloading PHP 8.4 (35 MB)" />
+      <ProgressText Action="GlpiServerMariadb" Message="GLPI 3/12: downloading MariaDB 11.8 (99 MB)" />
+      <ProgressText Action="GlpiServerNginx" Message="GLPI 4/12: downloading nginx (3 MB)" />
+      <ProgressText Action="GlpiServerWinsw" Message="GLPI 5/12: downloading WinSW (19 MB)" />
+      <ProgressText Action="GlpiServerGlpi" Message="GLPI 6/12: downloading GLPI 12 (113 MB)" />
+      <ProgressText Action="GlpiServerDatabase" Message="GLPI 7/12: setting up MariaDB" />
+      <ProgressText Action="GlpiServerSchema" Message="GLPI 8/12: creating GLPI's tables (about a minute)" />
+      <ProgressText Action="GlpiServerAccounts" Message="GLPI 9/12: API access, accounts, passwords" />
+      <ProgressText Action="GlpiServerPhpService" Message="GLPI 10/12: starting PHP" />
+      <ProgressText Action="GlpiServerWeb" Message="GLPI 11/12: starting GLPI on localhost:8080" />
+      <ProgressText Action="GlpiServerConnect" Message="GLPI 12/12: connecting glpi-inv to GLPI" />
+      <ProgressText Action="GlpiServerUninstall" Message="Removing the GLPI server (data is kept)" />
+      <ProgressText Action="GlpiServerRollback" Message="Undoing the GLPI server setup" />
+    </UI>
+
+    <!-- The finish page says where GLPI is - only when it was installed. -->
+    <SetProperty Id="WIXUI_EXITDIALOGOPTIONALTEXT" Sequence="ui" Before="ExecuteAction" Condition="&amp;GlpiServer=3"
+                 Value="GLPI is running at http://localhost:8080/ (Start menu: glpi-inv > GLPI). Log in as glpi - the password is in C:\ProgramData\GLPI\credentials.txt (open it as Administrator). glpi-inv is set up to use it: start it with sc.exe start glpi-inv, then open the glpi-inv dashboard link. Setup log: C:\ProgramData\GLPI\logs\setup.log." />
+    <CustomAction Id="GlpiServerRollback" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
+                  Execute="rollback" Impersonate="no" Return="ignore" />
+    <CustomAction Id="GlpiServerUninstall" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
+                  Execute="deferred" Impersonate="no" Return="ignore" />
+
     <InstallExecuteSequence>
-      <Custom Action="SecureConfig" After="InstallFiles">NOT REMOVE</Custom>
+      <Custom Action="SecureConfig" After="InstallFiles" Condition="NOT REMOVE" />
+      <!-- Being installed, repaired or upgraded (feature action = local).
+           After SecureConfig: the script fills the env file it creates. The
+           rollback action comes first, as Windows Installer requires. -->
+      <Custom Action="GlpiServerRollback" After="SecureConfig" Condition="&amp;GlpiServer=3" />
+      <Custom Action="GlpiServerPrepare" After="GlpiServerRollback" Condition="&amp;GlpiServer=3" />
+      <Custom Action="GlpiServerPhp" After="GlpiServerPrepare" Condition="&amp;GlpiServer=3" />
+      <Custom Action="GlpiServerMariadb" After="GlpiServerPhp" Condition="&amp;GlpiServer=3" />
+      <Custom Action="GlpiServerNginx" After="GlpiServerMariadb" Condition="&amp;GlpiServer=3" />
+      <Custom Action="GlpiServerWinsw" After="GlpiServerNginx" Condition="&amp;GlpiServer=3" />
+      <Custom Action="GlpiServerGlpi" After="GlpiServerWinsw" Condition="&amp;GlpiServer=3" />
+      <Custom Action="GlpiServerDatabase" After="GlpiServerGlpi" Condition="&amp;GlpiServer=3" />
+      <Custom Action="GlpiServerSchema" After="GlpiServerDatabase" Condition="&amp;GlpiServer=3" />
+      <Custom Action="GlpiServerAccounts" After="GlpiServerSchema" Condition="&amp;GlpiServer=3" />
+      <Custom Action="GlpiServerPhpService" After="GlpiServerAccounts" Condition="&amp;GlpiServer=3" />
+      <Custom Action="GlpiServerWeb" After="GlpiServerPhpService" Condition="&amp;GlpiServer=3" />
+      <Custom Action="GlpiServerConnect" After="GlpiServerWeb" Condition="&amp;GlpiServer=3" />
+      <!-- Being removed - unticked under Modify, or the whole product
+           uninstalled - but NOT the old version's removal during a major
+           upgrade: the new version's install keeps the services and data.
+           Before RemoveFiles, while the script still exists. -->
+      <Custom Action="GlpiServerUninstall" Before="RemoveFiles"
+              Condition="(&amp;GlpiServer=2) AND (!GlpiServer=3) AND NOT UPGRADINGPRODUCTCODE" />
     </InstallExecuteSequence>
 
-    <Feature Id="Main" Level="1">
-      <ComponentGroupRef Id="GlpiInvFiles" />
-    </Feature>
-  </Product>
+    <!-- The wizard: welcome, licence, the GLPI server checkbox, install
+         (glpi-inv-ui.wxs). -->
+    <WixVariable Id="WixUILicenseRtf" Value="license.rtf" />
+    <UIRef Id="GlpiInvUI" />
+  </Package>
 </Wix>

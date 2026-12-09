@@ -4,12 +4,33 @@ Two halves of one setup, built and run on a single machine (NixOS 26.05):
 
 | | what |
 |---|---|
-| **the server** | a hand-written NixOS package and module for [GLPI](https://glpi-project.org/) 11.0.12 — IT asset management and service desk — plus a module for the inventory agent. nixpkgs has neither. |
+| **the server** | a hand-written NixOS package and module for [GLPI](https://glpi-project.org/) 12.0.1 — IT asset management and service desk — plus a module for the inventory agent. nixpkgs has neither. |
 | **`glpi-inv`** | a dashboard answering the one question GLPI cannot: which inventory agents have stopped reporting? |
 
 They are independent: the modules run GLPI, the dashboard reads it over the
 API. Either works without the other. They live together because debugging one
 almost always means looking at the other.
+
+## On Windows: one installer
+
+**[Download glpi-inv-x64.msi](https://github.com/PieterdenEngelse/GLPI/releases/latest/download/glpi-inv-x64.msi)**
+(all versions: [releases](https://github.com/PieterdenEngelse/GLPI/releases))
+
+The installer asks one question: **"Also install the GLPI server on this
+PC"**, ticked by default.
+
+- **Ticked:** GLPI 12 is installed with PHP 8.4, MariaDB 11.8 and nginx, at
+  http://localhost:8080/, and the dashboard is set up to use it. Setup
+  downloads them (about 270 MB) and checks each against a pinned checksum. The
+  `glpi` login gets a random password, kept in
+  `C:\ProgramData\GLPI\credentials.txt` (Administrators only).
+- **Unticked:** only the dashboard; point it at your GLPI in
+  `C:\ProgramData\glpi-inv\env`.
+
+Then `sc.exe start glpi-inv` and open the Start-menu link "glpi-inv
+dashboard". Details, and what uninstalling keeps:
+[docs/install.md](docs/install.md#windows). The MSI is not signed yet, so
+SmartScreen warns ("More info" > "Run anyway").
 
 ```
 glpi.nix  glpi-agent.nix  CLIENTS.md              the server
@@ -240,14 +261,20 @@ lists every setting), run `glpi-inv check-config`, then start the service.
 | Fedora, openSUSE | `.rpm` (unsigned for now: Fedora 45 needs `rpm -i --nosignature`) | `just dist-linux` |
 | Arch | `.pkg.tar.zst`, or the PKGBUILD | `just dist-linux` |
 | any Linux | tarball + `install.sh --system` or `--user` | `just dist-linux` |
-| Windows | `.msi` (a Windows service, manual start), or the zip + `glpi-inv install-service` | `just dist-windows` |
+| Windows | `.msi` (a Windows service, manual start; optionally GLPI itself too), or the zip + `glpi-inv install-service` | `just dist-windows`, then `scripts\build-msi.ps1` on Windows |
 
 How to install, per platform: [docs/install.md](docs/install.md). Backing up,
 removing and restoring: [docs/backup-restore.md](docs/backup-restore.md).
 
-**Windows status: built and tested under Wine, not yet on Windows itself.**
-[docs/windows-checklist.md](docs/windows-checklist.md) is the test to run
-there. The MSI is unsigned, so SmartScreen will warn.
+**Windows status: tested on Windows 11.** The service, its ACLs, upgrade,
+uninstall and the zip passed [docs/windows-checklist.md](docs/windows-checklist.md)
+with the earlier, wizard-less MSI (not its reboot step). The current MSI's
+"GLPI server" option is tested end to end: GLPI installed, and the dashboard
+logged in to it through both APIs and listing agents. Its upgrade, repair and
+untick-under-Modify paths (checklist section 7) are not run yet. The MSI is built with WiX v5 on Windows
+(`scripts\build-msi.ps1`), because its setup page has a checkbox and wixl,
+which builds on Linux, cannot make dialogs. It is unsigned, so SmartScreen
+will warn.
 
 Linux packages are tested on Debian 13, Ubuntu 26.04, Fedora 45, openSUSE
 Leap 16 and Arch by `just test-install`; the NixOS module by a VM test,
