@@ -434,6 +434,12 @@ systemd.services.hermes-agent.preStart = ''
   # by being handed the certificate itself, not by disabling verification.
   services.glpi.lan.enable = true;
 
+  # Nightly refresh of the LDAP users already in GLPI from directory 1,
+  # "Company directory" (openldap.nix), at 03:00. Off by default in the
+  # module since 2026-12-09; it was removed by accident once when the module
+  # without it was copied over this file's glpi.nix.
+  services.glpi.ldapSync.enable = true;
+
   # This machine inventories ITSELF, which is also the end-to-end test of the
   # client-server path: it goes out over the network to nixos.local and comes
   # back as an asset, exercising mDNS, the firewall, TLS and the inventory

@@ -322,6 +322,34 @@ in
         read-only in the store; everything mutable lives here.
       '';
     };
+
+    # Off by default: it writes GLPI's users from a directory, so an install
+    # must ask for it. Until 2026-12-09 it was unconditional on this laptop
+    # only, which left the published module without it - and `just deploy`'s
+    # install step then copied that module over the live one and removed the
+    # sync (2026-12-08 14:23, glpi.nix.bak-20261208-142335).
+    ldapSync = {
+      enable = lib.mkEnableOption ''
+        a nightly `glpi-console ldap:synchronize_users --only-update-existing`:
+        refreshes the LDAP users already in GLPI (name, email, phone, groups)
+        from one of GLPI's LDAP directories. New users still arrive by logging
+        in or by an import, never by this job'';
+
+      serverId = lib.mkOption {
+        type = lib.types.ints.positive;
+        default = 1;
+        description = ''
+          The id of the LDAP directory in GLPI (Setup > Authentication > LDAP
+          directories) to synchronize from.
+        '';
+      };
+
+      schedule = lib.mkOption {
+        type = lib.types.str;
+        default = "*-*-* 03:00:00";
+        description = "When to run, as a systemd OnCalendar expression.";
+      };
+    };
   };
 
   config = lib.mkIf cfg.enable {
@@ -722,13 +750,14 @@ in
     };
 
     # Nightly refresh of LDAP users already in GLPI (name, email, phone,
-    # groups) from directory 1, "Company directory" (see openldap.nix and
+    # groups), services.glpi.ldapSync - on this laptop directory 1, "Company
+    # directory" (see openldap.nix and
     # ~/docs/gl-ldap-plan.md). --only-update-existing: new users still arrive
     # by logging in or by an import, never by this job.
     # --no-interaction: without it the command stops at a confirmation
     # prompt. What happens to users deleted from LDAP is GLPI's own setting
     # (Setup > Authentication, user_deleted_ldap_*), all "keep" on 2026-12-08.
-    systemd.services.glpi-ldap-sync = {
+    systemd.services.glpi-ldap-sync = lib.mkIf cfg.ldapSync.enable {
       description = "GLPI: synchronize LDAP users";
       after = [ "mysql.service" "openldap.service" ];
       wants = [ "openldap.service" ];
@@ -737,14 +766,14 @@ in
         Type = "oneshot";
         User = "glpi";
         Group = "glpi";
-        ExecStart = "${glpi-console}/bin/glpi-console ldap:synchronize_users --ldap-server-id=1 --only-update-existing --no-interaction";
+        ExecStart = "${glpi-console}/bin/glpi-console ldap:synchronize_users --ldap-server-id=${toString cfg.ldapSync.serverId} --only-update-existing --no-interaction";
       };
     };
 
-    systemd.timers.glpi-ldap-sync = {
+    systemd.timers.glpi-ldap-sync = lib.mkIf cfg.ldapSync.enable {
       wantedBy = [ "timers.target" ];
       timerConfig = {
-        OnCalendar = "*-*-* 03:00:00";
+        OnCalendar = cfg.ldapSync.schedule;
         # runs at the next wake-up if the laptop slept through 03:00
         Persistent = true;
         RandomizedDelaySec = "10m";
