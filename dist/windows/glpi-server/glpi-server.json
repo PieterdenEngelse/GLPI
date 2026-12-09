@@ -1,0 +1,60 @@
+{
+  "_comment": [
+    "What the MSI's 'GLPI server' feature downloads (glpi-server.ps1). Every file is",
+    "pinned by version AND sha256: a download that does not match is refused, never",
+    "installed. The first url that answers is used; PHP moves a release from",
+    "releases/ to releases/archives/ when the next patch comes out, hence two.",
+    "Versions follow glpi.nix (GLPI 12.0.1, PHP 8.4 - NOT 8.4.26 or older, see the",
+    "CVE note there). nginx publishes no checksum, only a PGP signature: its sha256",
+    "here was computed from the download on 2026-12-09.",
+    "Bumping one: change version, urls and sha256 together, then rebuild the MSI."
+  ],
+  "components": [
+    {
+      "name": "php",
+      "version": "8.4.28",
+      "urls": [
+        "https://downloads.php.net/~windows/releases/php-8.4.28-nts-Win32-vs17-x64.zip",
+        "https://downloads.php.net/~windows/releases/archives/php-8.4.28-nts-Win32-vs17-x64.zip"
+      ],
+      "sha256": "c1f9280588b7b6ad7b518969022f0b0175f106fab9d0639ad0e4ce7cd47ac1ed",
+      "license": "PHP License 3.01"
+    },
+    {
+      "name": "mariadb",
+      "version": "11.8.10",
+      "urls": [
+        "https://archive.mariadb.org/mariadb-11.8.10/winx64-packages/mariadb-11.8.10-winx64.zip"
+      ],
+      "sha256": "05d04b46763ea3dc9111bfc82dc061e0a158c682a73d31ba34b13f2653c88d17",
+      "license": "GPL-2.0"
+    },
+    {
+      "name": "nginx",
+      "version": "1.30.8",
+      "urls": [
+        "https://nginx.org/download/nginx-1.30.8.zip"
+      ],
+      "sha256": "ccd0c03ff665d4534e6595e455624ededc9eeb11a81a6a128920fcc928be1151",
+      "license": "BSD-2-Clause"
+    },
+    {
+      "name": "winsw",
+      "version": "2.14.2",
+      "urls": [
+        "https://github.com/winsw/winsw/releases/download/v2.14.2/WinSW-x64.exe"
+      ],
+      "sha256": "77bc980a0ad882ada588d7682ad4281fcdf4a540e6dd599e35d3a28d1f622448",
+      "license": "MIT"
+    },
+    {
+      "name": "glpi",
+      "version": "12.0.1",
+      "urls": [
+        "https://github.com/glpi-project/glpi/releases/download/12.0.1/glpi-12.0.1.tgz"
+      ],
+      "sha256": "bf89a1be40ea76e4e7a6a5cea8fd24c9d822fab83e4e90519ff0c8d062f13291",
+      "license": "GPL-3.0-or-later"
+    }
+  ]
+}

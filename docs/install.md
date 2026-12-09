@@ -155,8 +155,17 @@ Manager).
 ## Windows
 
 1. Run `glpi-inv-0.1.0-x64.msi`. It is not signed yet, so SmartScreen
-   warns ("More info" > "Run anyway").
-2. Edit `C:\ProgramData\glpi-inv\env` as Administrator (Notepad is fine).
+   warns ("More info" > "Run anyway"). The wizard's feature page has a
+   **GLPI server** box, ticked by default: it also installs GLPI 12 with
+   PHP 8.4, MariaDB 11.8 and nginx at http://localhost:8080/ (downloaded
+   during setup, about 270 MB, each checked against a pinned sha256 in
+   `dist/windows/glpi-server/glpi-server.json`), and fills in the env file
+   below. The GLPI login `glpi` gets a random password, kept with the other
+   generated ones in `C:\ProgramData\GLPI\credentials.txt` (Administrators
+   only). Uninstalling keeps `C:\ProgramData\GLPI` (database and files).
+   Untick it to use a GLPI elsewhere; silently: `msiexec /i … ADDLOCAL=Main`.
+2. Without the GLPI server feature: edit `C:\ProgramData\glpi-inv\env` as
+   Administrator (Notepad is fine).
 3. `& "C:\Program Files\glpi-inv\glpi-inv.exe" check-config`
 4. `sc.exe start glpi-inv`, then the Start-menu link "glpi-inv dashboard".
    For start at boot: `sc.exe config glpi-inv start= auto`.

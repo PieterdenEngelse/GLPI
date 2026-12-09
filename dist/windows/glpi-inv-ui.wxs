@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The setup wizard: WixUI_FeatureTree's flow with its feature tree replaced
+  by one page holding a plain checkbox, "Also install the GLPI server on
+  this PC" - ticked by default. A feature tree hides the choice behind icon
+  menus ("Entire feature will be unavailable"); a checkbox does not.
+
+    install:  Welcome > Licence > GLPI server (checkbox) > Ready > progress > Finish
+    Modify:   Maintenance > Change > GLPI server (checkbox) > Ready > ...
+
+  The box sets the property INSTALLGLPI; Next turns it into the feature
+  state of GlpiServer (AddLocal / Remove). Silent installs skip all this:
+  the feature is on by default, ADDLOCAL=Main leaves it out.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Fragment>
+    <!-- Ticked by default. Secure: it must survive into the server side. -->
+    <Property Id="INSTALLGLPI" Value="1" Secure="yes" />
+
+    <!-- Under Modify the box shows what is installed: untick it when the
+         GLPI server feature is not. "{}" formats to an empty value. -->
+    <SetProperty Id="INSTALLGLPI" Value="{}" Sequence="ui" After="CostFinalize"
+                 Condition="Installed AND (!GlpiServer &lt;&gt; 3)" />
+
+    <UI Id="GlpiInvUI">
+      <TextStyle Id="WixUI_Font_Normal" FaceName="Tahoma" Size="8" />
+      <TextStyle Id="WixUI_Font_Bigger" FaceName="Tahoma" Size="12" />
+      <TextStyle Id="WixUI_Font_Title" FaceName="Tahoma" Size="9" Bold="yes" />
+      <Property Id="DefaultUIFont" Value="WixUI_Font_Normal" />
+      <Property Id="WixUI_Mode" Value="FeatureTree" />
+
+      <DialogRef Id="ErrorDlg" />
+      <DialogRef Id="FatalError" />
+      <DialogRef Id="FilesInUse" />
+      <DialogRef Id="MsiRMFilesInUse" />
+      <DialogRef Id="PrepareDlg" />
+      <DialogRef Id="ProgressDlg" />
+      <DialogRef Id="ResumeDlg" />
+      <DialogRef Id="UserExit" />
+
+      <Dialog Id="GlpiServerDlg" Width="370" Height="270" Title="!(loc.CustomizeDlg_Title)">
+        <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="!(loc.CustomizeDlgBannerBitmap)" />
+        <Control Id="Title" Type="Text" X="15" Y="6" Width="210" Height="15" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Title}GLPI server" />
+        <Control Id="Description" Type="Text" X="25" Y="23" Width="280" Height="15" Transparent="yes" NoPrefix="yes" Text="Install GLPI on this PC too, or use a GLPI that runs elsewhere." />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
+
+        <Control Id="GlpiBox" Type="CheckBox" X="20" Y="58" Width="330" Height="18" Property="INSTALLGLPI" CheckBoxValue="1"
+                 Text="Also install the &amp;GLPI server on this PC" />
+        <Control Id="Ticked" Type="Text" X="36" Y="80" Width="314" Height="74" NoPrefix="yes"
+                 Text="Ticked: GLPI 12 is installed with PHP 8.4, MariaDB 11.8 and nginx, at http://localhost:8080/, and glpi-inv is set up to use it. Setup downloads them (about 270 MB, internet needed) and checks each download against a fixed checksum. Takes a few minutes. Uninstalling keeps GLPI's database and files in C:\ProgramData\GLPI." />
+        <Control Id="Unticked" Type="Text" X="36" Y="158" Width="314" Height="40" NoPrefix="yes"
+                 Text="Unticked: only the glpi-inv dashboard. Point it at your GLPI afterwards in C:\ProgramData\glpi-inv\env." />
+
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="!(loc.WixUIBack)" />
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="!(loc.WixUINext)">
+          <Publish Event="AddLocal" Value="GlpiServer" Condition="INSTALLGLPI" />
+          <Publish Event="Remove" Value="GlpiServer" Condition="NOT INSTALLGLPI" />
+          <Publish Event="NewDialog" Value="VerifyReadyDlg" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="!(loc.WixUICancel)">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+      </Dialog>
+
+      <Publish Dialog="ExitDialog" Control="Finish" Event="EndDialog" Value="Return" Order="999" />
+
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="LicenseAgreementDlg" Condition="NOT Installed" />
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Condition="Installed AND PATCH" />
+
+      <Publish Dialog="LicenseAgreementDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" />
+      <Publish Dialog="LicenseAgreementDlg" Control="Next" Event="NewDialog" Value="GlpiServerDlg" Condition="LicenseAccepted = &quot;1&quot;" />
+
+      <Publish Dialog="GlpiServerDlg" Control="Back" Event="NewDialog" Value="MaintenanceTypeDlg" Condition="Installed" />
+      <Publish Dialog="GlpiServerDlg" Control="Back" Event="NewDialog" Value="LicenseAgreementDlg" Condition="NOT Installed" />
+
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="GlpiServerDlg" Order="1" Condition="NOT Installed OR WixUI_InstallMode = &quot;Change&quot;" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="MaintenanceTypeDlg" Order="2" Condition="Installed AND NOT PATCH" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="3" Condition="Installed AND PATCH" />
+
+      <Publish Dialog="MaintenanceWelcomeDlg" Control="Next" Event="NewDialog" Value="MaintenanceTypeDlg" />
+
+      <Publish Dialog="MaintenanceTypeDlg" Control="ChangeButton" Event="NewDialog" Value="GlpiServerDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="RepairButton" Event="NewDialog" Value="VerifyReadyDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="RemoveButton" Event="NewDialog" Value="VerifyReadyDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="Back" Event="NewDialog" Value="MaintenanceWelcomeDlg" />
+    </UI>
+
+    <UIRef Id="WixUI_Common" />
+  </Fragment>
+</Wix>

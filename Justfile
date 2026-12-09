@@ -213,34 +213,38 @@ dist-linux release="1": dist-gen dist-stage-linux
     fi
     ls -l dist/out
 
-# The Windows MSI and zip into dist/out (installer plan 4.5). The MSI is
-# built here, on Linux, by msitools' wixl from dist/windows/glpi-inv.wxs and
-# the generated dist/gen/wix-files.wxs. `version` overrides the MSI's
-# ProductVersion only - the Windows test builds a higher one to exercise a
-# real major upgrade; the binary inside is the same.
+# The Windows binary and zip into dist/out, and the MSI's inputs staged
+# (installer plan 4.5). The MSI itself is no longer built here: it has a
+# setup wizard with a "GLPI server" checkbox, and wixl cannot build dialogs,
+# so it is WiX v5 on Windows - scripts/build-msi.ps1, which reads
+# dist/stage/windows/glpi-inv.exe and dist/gen/wix-files.wxs (both made
+# here; copy dist/stage and dist/gen to the Windows side).
 #
-# Build the Windows MSI and zip into dist/out.
-dist-windows version="": dist-gen
+# Build the Windows binary and zip; stage the MSI's inputs.
+dist-windows: dist-gen
     #!/usr/bin/env bash
     set -euo pipefail
-    v="{{version}}"; [ -n "$v" ] || v=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+    v=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
     nix build .#glpi-inv-windows -o result-windows
     mkdir -p dist/stage/windows dist/out
     install -m644 result-windows/bin/glpi-inv.exe dist/stage/windows/glpi-inv.exe
     # No env file in the MSI or zip: secure-config / install-service create
     # it from the template when absent (backend/src/winsvc.rs says why).
-    wixl -a x64 -D Version=$v -o dist/out/glpi-inv-$v-x64.msi dist/windows/glpi-inv.wxs dist/gen/wix-files.wxs
     # The zip, for installing without the MSI: install-service does what the
     # MSI's ServiceInstall + secure-config do.
     z=$PWD/dist/out/glpi-inv-$v-windows-x64.zip; rm -f "$z"
     (cd dist/stage/windows && zip -q "$z" glpi-inv.exe) && zip -qj "$z" README.md
-    (cd dist/out && sha256sum glpi-inv-$v-x64.msi glpi-inv-$v-windows-x64.zip > glpi-inv-$v-windows.sha256)
+    (cd dist/out && sha256sum glpi-inv-$v-windows-x64.zip > glpi-inv-$v-windows.sha256)
     ls -l dist/out/glpi-inv-$v-*
+    echo "MSI: on Windows, with dist/stage and dist/gen copied over: scripts\\build-msi.ps1 (and -Version <v+1> for the upgrade test)"
 
 # The Windows artefacts under Wine: the .exe, the MSI's install, service,
-# custom action, upgrade (to a 0.1.1 MSI built here) and uninstall, and the
-# zip's install-service. Wine is not Windows - docs/windows-checklist.md is
-# the real test, on Windows.
+# custom action, upgrade and uninstall, and the zip's install-service. The
+# two MSIs (current version and patch + 1) are built on Windows by
+# scripts/build-msi.ps1 and copied into dist/out first. Only the dashboard
+# feature (ADDLOCAL=Main): the GLPI server feature runs PowerShell, which
+# Wine has not got. Wine is not Windows - docs/windows-checklist.md is the
+# real test, on Windows.
 #
 # Smoke-test the MSI and zip under Wine.
 test-windows:
@@ -248,7 +252,7 @@ test-windows:
     set -euo pipefail
     v=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
     up=${v%.*}.$(( ${v##*.} + 1 ))   # the upgrade MSI: current patch + 1
-    just dist-windows && just dist-windows "$up"
+    just dist-windows
     GLPI_INV_PREV=$(ls -1dt dist/releases/*/ 2>/dev/null | head -1) GLPI_INV_UPGRADE_VERSION=$up \
         nix shell --inputs-from . nixpkgs#wineWow64Packages.stable nixpkgs#unzip --command ./scripts/test-windows.sh
 

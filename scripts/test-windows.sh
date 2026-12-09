@@ -55,7 +55,7 @@ cleanup() {
 trap cleanup EXIT
 
 [ -e "$out/glpi-inv-$v-x64.msi" ] && [ -e "$out/glpi-inv-$up-x64.msi" ] ||
-    { echo "run \`just dist-windows\` and \`just dist-windows $up\` first" >&2; exit 1; }
+    { echo "build both MSIs on Windows first (scripts\build-msi.ps1, and -Version $up) and copy them into $out" >&2; exit 1; }
 not_serving || { echo "something already answers on $bind" >&2; exit 1; }
 
 rm -rf "$WINEPREFIX"
@@ -82,7 +82,7 @@ check "run-service from a console says what it is for" \
     sh -c "wine '$repo/dist/stage/windows/glpi-inv.exe' run-service 2>&1 | grep -q 'Service Control Manager'"
 
 echo "== MSI $first_label"
-wine msiexec /i "$first_msi" /qn /l*v "$WINEPREFIX/install.log" || { tail -30 "$WINEPREFIX/install.log" | tr -d '\r'; fail "msiexec /i"; }
+wine msiexec /i "$first_msi" /qn ADDLOCAL=Main /l*v "$WINEPREFIX/install.log" || { tail -30 "$WINEPREFIX/install.log" | tr -d '\r'; fail "msiexec /i"; }
 pass "msiexec /i, quiet"
 check "exe in Program Files" test -f "$pf/glpi-inv.exe"
 check "env created from the template by secure-config" sh -c "grep -q 'print-env-template' '$pd/env' && grep -q \$'\r' '$pd/env'"
@@ -112,7 +112,7 @@ check "it logged a clean stop" sh -c "cat '$pd'/logs/glpi-inv.log* | grep -q 'st
 sum1=$(sha256sum "$pd/env")
 
 echo "== MSI $up, the current build (major upgrade)"
-wine msiexec /i "$out/glpi-inv-$up-x64.msi" /qn /l*v "$WINEPREFIX/upgrade.log" || { tail -30 "$WINEPREFIX/upgrade.log" | tr -d '\r'; fail "msiexec upgrade"; }
+wine msiexec /i "$out/glpi-inv-$up-x64.msi" /qn ADDLOCAL=Main /l*v "$WINEPREFIX/upgrade.log" || { tail -30 "$WINEPREFIX/upgrade.log" | tr -d '\r'; fail "msiexec upgrade"; }
 pass "msiexec /i of the newer version"
 wine_session_restart
 check "upgrade keeps the env file byte-identical" test "$(sha256sum "$pd/env")" = "$sum1"
