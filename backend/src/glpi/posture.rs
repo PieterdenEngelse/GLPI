@@ -315,6 +315,40 @@ pub struct ExposureInput<'a> {
     pub url_base: Option<&'a str>,
     pub enable_api: Option<bool>,
     pub enable_api_login_credentials: Option<bool>,
+    /// How GLPI_DB_URL logs in and travels; None when it is unset.
+    pub db: Option<super::refused::DbLink>,
+}
+
+/// The database finding: which login, and whether anything crosses a
+/// network in clear. Installer plan 2.3a.
+fn db_finding(db: Option<super::refused::DbLink>) -> Finding {
+    use super::refused::{DbLogin, DbTransport};
+    let Some(l) = db else {
+        return Finding::new(
+            State::Ok,
+            "GLPI database",
+            "Not configured: this dashboard reads GLPI through its API only.".into(),
+            None,
+        );
+    };
+    let login = match l.login {
+        DbLogin::OsUser => "OS-user login (unix_socket, no password)",
+        DbLogin::Password => "password login",
+    };
+    let (state, how) = match l.transport {
+        DbTransport::Socket => (
+            State::Ok,
+            "over the local socket - never leaves this machine.",
+        ),
+        DbTransport::LoopbackTcp => (State::Ok, "over TCP to loopback - never reaches a network."),
+        DbTransport::TlsTcp => (State::Ok, "over TCP with TLS."),
+        DbTransport::PlainTcp => (
+            State::Attention,
+            "over TCP WITHOUT TLS (GLPI_INV_DB_INSECURE): the password and every row cross \
+             the network in clear.",
+        ),
+    };
+    Finding::new(state, "GLPI database", format!("{login}, {how}"), None)
 }
 
 /// What is reachable, and by whom.
@@ -368,6 +402,8 @@ pub fn exposure(input: &ExposureInput) -> Tile {
             None,
         ),
     });
+
+    findings.push(db_finding(input.db));
 
     findings.push(match input.enable_api_login_credentials {
         None => Finding::new(
@@ -611,6 +647,7 @@ mod tests {
                 url_base: Some("http://localhost:8080"),
                 enable_api: Some(true),
                 enable_api_login_credentials: Some(true),
+                db: None,
             })
         };
         assert_eq!(mk("127.0.0.1:3200").state, State::Ok);
@@ -626,6 +663,7 @@ mod tests {
                 url_base: Some(url),
                 enable_api: Some(true),
                 enable_api_login_credentials: Some(true),
+                db: None,
             })
         };
         assert_eq!(mk("http://localhost:8080").state, State::Ok);
@@ -657,5 +695,22 @@ mod tests {
             versions(None, &[("a".into(), Some("1.20".into()))]).state,
             State::Unknown
         );
+    }
+
+    #[test]
+    fn the_database_finding_flags_only_cleartext_across_a_network() {
+        use crate::glpi::refused::{DbLink, DbLogin, DbTransport};
+        let f = |transport| {
+            db_finding(Some(DbLink {
+                login: DbLogin::Password,
+                transport,
+            }))
+            .state
+        };
+        assert_eq!(f(DbTransport::Socket), State::Ok);
+        assert_eq!(f(DbTransport::LoopbackTcp), State::Ok);
+        assert_eq!(f(DbTransport::TlsTcp), State::Ok);
+        assert_eq!(f(DbTransport::PlainTcp), State::Attention);
+        assert_eq!(db_finding(None).state, State::Ok);
     }
 }

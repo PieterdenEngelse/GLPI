@@ -11,9 +11,13 @@
 
 pub mod api;
 pub mod auth;
+pub mod check;
+pub mod cli;
 pub mod config;
 pub mod db_copy;
 pub mod db_restart;
 pub mod glpi;
 pub mod logs;
+pub mod platform;
 pub mod service;
+pub mod settings;

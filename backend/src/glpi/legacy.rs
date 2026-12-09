@@ -59,7 +59,9 @@ impl Legacy {
         db: Option<super::refused::Db>,
     ) -> Self {
         Self {
-            http: reqwest::Client::new(),
+            http: super::http()
+                .build()
+                .expect("building the GLPI HTTP client"),
             base: glpi_url.trim_end_matches('/').to_string(),
             username,
             password,

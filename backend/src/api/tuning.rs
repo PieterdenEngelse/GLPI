@@ -91,6 +91,9 @@ pub(super) async fn set_nginx_tuning(
     Path(name): Path<String>,
     body: Option<Json<VariableWrite>>,
 ) -> axum::response::Response {
+    if let Err(u) = state.platform.require(Capability::NixOs) {
+        return u.into_response();
+    }
     let Some(file) = state.nginx_tuning.as_ref() else {
         return (
             StatusCode::BAD_REQUEST,
@@ -282,6 +285,9 @@ pub(super) async fn set_logout_setting(
     Path(name): Path<String>,
     body: Option<Json<VariableWrite>>,
 ) -> axum::response::Response {
+    if let Err(u) = state.platform.require(Capability::NixOs) {
+        return u.into_response();
+    }
     let Some(file) = state.php_tuning.as_ref() else {
         return (
             StatusCode::BAD_REQUEST,
@@ -340,7 +346,11 @@ pub(super) async fn set_logout_setting(
 /// Every php.ini setting the GLPI pool runs with, read live, with who owns
 /// each and what the tuning file asks for. A failure to run PHP is carried in
 /// `error` rather than thrown, so the page can say why the list is missing.
-pub(super) async fn php_ini_settings(State(state): State<Arc<AppState>>) -> impl IntoResponse {
+pub(super) async fn php_ini_settings(
+    State(state): State<Arc<AppState>>,
+) -> Result<impl IntoResponse, crate::platform::Unavailable> {
+    // Reads the pool's php.ini through /run/current-system's systemctl.
+    state.platform.require(Capability::NixOs)?;
     let wanted = state
         .php_tuning
         .as_ref()
@@ -350,13 +360,13 @@ pub(super) async fn php_ini_settings(State(state): State<Arc<AppState>>) -> impl
         Ok(r) => (Some(r), None),
         Err(e) => (None, Some(format!("{e:#}"))),
     };
-    Json(serde_json::json!({
+    Ok(Json(serde_json::json!({
         "configured": state.php_tuning.is_some(),
         "writable": state.php_tuning.is_some() && state.php_ini_writes,
         "path": state.php_tuning.as_ref().map(|f| f.path().display().to_string()),
         "report": report,
         "error": error,
-    }))
+    })))
 }
 
 /// Writes one php.ini setting into the tuning file. Applies nothing: a
@@ -370,6 +380,9 @@ pub(super) async fn set_php_ini_setting(
     Path(name): Path<String>,
     body: Option<Json<VariableWrite>>,
 ) -> axum::response::Response {
+    if let Err(u) = state.platform.require(Capability::NixOs) {
+        return u.into_response();
+    }
     let refuse = |code: StatusCode, msg: String| {
         (code, Json(serde_json::json!({ "error": msg }))).into_response()
     };
@@ -442,7 +455,12 @@ pub(super) async fn set_php_ini_setting(
 
 /// PHP-FPM's pools as the running master was configured. Reads /proc and one
 /// file; no GLPI or database call, so it cannot fail on either.
-pub(super) async fn php_pools(State(state): State<Arc<AppState>>) -> impl IntoResponse {
+pub(super) async fn php_pools(
+    State(state): State<Arc<AppState>>,
+) -> Result<impl IntoResponse, crate::platform::Unavailable> {
+    // Without /proc, fpm::read finds no master and would report "no pools" -
+    // the empty-list-for-cannot-look answer this check exists to prevent.
+    state.platform.require(Capability::Procfs)?;
     let wanted = state
         .php_tuning
         .as_ref()
@@ -465,7 +483,7 @@ pub(super) async fn php_pools(State(state): State<Arc<AppState>>) -> impl IntoRe
                 .into(),
         );
     }
-    Json(v)
+    Ok(Json(v))
 }
 
 /// Overrides one setting of the GLPI pool in the tuning file. Applies
@@ -479,6 +497,9 @@ pub(super) async fn set_fpm_setting(
     Path(name): Path<String>,
     body: Option<Json<VariableWrite>>,
 ) -> axum::response::Response {
+    if let Err(u) = state.platform.require(Capability::NixOs) {
+        return u.into_response();
+    }
     let refuse = |code: StatusCode, msg: String| {
         (code, Json(serde_json::json!({ "error": msg }))).into_response()
     };
@@ -538,7 +559,12 @@ pub(super) async fn set_fpm_setting(
 
 pub(super) async fn nginx(
     State(state): State<Arc<AppState>>,
-) -> Result<impl IntoResponse, ApiError> {
+) -> Result<impl IntoResponse, crate::platform::Unavailable> {
+    // nginx::process_facts answers `running: false` when /proc cannot be
+    // read, which would tell a Windows host that nginx is down. The GLPI
+    // timing half would work, but a page that is half "cannot look" and
+    // half measurement is not worth the confusion.
+    state.platform.require(Capability::Procfs)?;
     Ok(Json(crate::glpi::nginx::report(&state.glpi_url).await))
 }
 
@@ -549,6 +575,10 @@ pub(super) async fn nginx(
 /// configure line of the binary running it. No state either - nothing here
 /// depends on GLPI being reachable, which is the point of a page that can
 /// still answer when the thing behind the proxy is down.
-pub(super) async fn nginx_proxy() -> impl IntoResponse {
-    Json(crate::glpi::nginx_proxy::report())
+pub(super) async fn nginx_proxy(
+    State(state): State<Arc<AppState>>,
+) -> Result<impl IntoResponse, crate::platform::Unavailable> {
+    // The running master is found through /proc.
+    state.platform.require(Capability::Procfs)?;
+    Ok(Json(crate::glpi::nginx_proxy::report()))
 }

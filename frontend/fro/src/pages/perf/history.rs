@@ -133,6 +133,9 @@ pub(super) fn StatusHistoryPanel(window: String) -> Element {
             None => rsx! {},
             Some(Err(_)) => rsx! {},
             Some(Ok(r)) if !r.configured => rsx! {},
+            Some(Ok(r)) if r.sampler_off() => rsx! {
+                div { class: "alert alert-info text-sm", "{api::SAMPLER_OFF}" }
+            },
             Some(Ok(r)) if !r.sampling => rsx! {
                 Panel {
                     title: "History".to_string(),

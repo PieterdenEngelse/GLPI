@@ -322,7 +322,7 @@ pub async fn report(glpi_url: &str) -> NginxReport {
     // Its own client, built like the perf module's and for the same reason:
     // fresh connections, because that is what a browser arriving at GLPI
     // does, and a pooled one would skip the handshake no real visit skips.
-    let client = reqwest::Client::builder()
+    let client = super::http()
         .timeout(Duration::from_secs(10))
         .pool_max_idle_per_host(0)
         .build()

@@ -1,0 +1,22 @@
+# glpi-inv as a USER service, for `install.sh --user` (no root).
+# Installed to ~/.config/systemd/user/. Credentials in ~/.config/glpi-inv/env
+# (mode 600), which the binary finds on its own. Then:
+#   ~/.local/lib/glpi-inv/glpi-inv check-config
+#   systemctl --user enable --now glpi-inv
+#
+# Same shape as the repo's systemd/glpi-inv.service, which this laptop's
+# `just deploy` uses; that one runs glpi-inv-backend with the bundle beside
+# it, this one runs the single release binary with the UI embedded.
+[Unit]
+Description=glpi-inv - which GLPI inventory agents stopped reporting
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/lib/glpi-inv/glpi-inv
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=default.target

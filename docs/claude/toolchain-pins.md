@@ -18,6 +18,19 @@ and getting this wrong cost real time:
 
 Bumping `dioxus-cli` in nixpkgs means revisiting all three.
 
+**The release packages' vendored-crates hash** (`cargoDeps` in `flake.nix`)
+must be refreshed whenever `Cargo.lock` changes - the vendor output carries
+a copy of the lockfile, so ANY lock change moves it, even a new workspace
+member with no dependencies. Set it to `lib.fakeHash`, run
+`nix build .#glpi-inv-ui`, paste the `got:` hash. That is also why
+`tools/dist-gen` keeps its own `Cargo.lock`.
+
+The `windows` dev shell (`just build-windows`) is separate and pins nothing
+of the above: it takes fenix's stable toolchain plus its prebuilt
+`x86_64-pc-windows-gnu` rust-std, and mingw from `pkgsCross.mingwW64`. Its
+rustc is newer than the default shell's; that is fine, the two never share
+a target directory.
+
 Also: `fetchCrate` hashes the **unpacked** source, so a hash from
 `nix store prefetch-file` on the crates.io download URL does not apply. Use a
 placeholder and read the real hash from the mismatch.

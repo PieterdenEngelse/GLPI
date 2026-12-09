@@ -112,6 +112,9 @@ pub(super) fn PhpHistoryPanel(window: String) -> Element {
                      nothing is being recorded."
                 }
             },
+            Some(Ok(r)) if r.sampler_off() => rsx! {
+                div { class: "alert alert-info text-sm", "{api::SAMPLER_OFF}" }
+            },
             Some(Ok(r)) if !r.sampling => rsx! {
                 div { class: "alert alert-info text-sm",
                     "Nothing has been recorded. Either sampling is switched off with \

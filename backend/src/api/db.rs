@@ -671,6 +671,9 @@ pub(super) async fn db_copy_test(
     State(state): State<Arc<AppState>>,
     Json(req): Json<CopyTestRequest>,
 ) -> axum::response::Response {
+    if let Err(u) = state.platform.require(Capability::Systemd) {
+        return u.into_response();
+    }
     if !state.test_db_copy && !req.preview {
         return (
             StatusCode::FORBIDDEN,
@@ -718,7 +721,10 @@ pub(super) async fn db_copy_test(
 /// Not a write, so no GLPI_INV_* flag: it starts a desktop client and changes
 /// no data. What the client then does is the reader's own business, on the
 /// test server.
-pub(super) async fn heidi_testdb() -> axum::response::Response {
+pub(super) async fn heidi_testdb(State(state): State<Arc<AppState>>) -> axum::response::Response {
+    if let Err(u) = state.platform.require(Capability::SystemdUser) {
+        return u.into_response();
+    }
     let Some(home) = std::env::var_os("HOME") else {
         return (
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -774,6 +780,9 @@ pub(super) async fn db_restart(
     State(state): State<Arc<AppState>>,
     Json(req): Json<RestartRequest>,
 ) -> axum::response::Response {
+    if let Err(u) = state.platform.require(Capability::Systemd) {
+        return u.into_response();
+    }
     // A preview runs nothing, so it is allowed to describe what the control
     // would do even where the control is off: a reader deserves to see why a
     // disabled link exists. The script's settings mode on NixOS is pure

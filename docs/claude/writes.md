@@ -8,7 +8,8 @@ Nothing until 2026-11-15. Every write path, and the flag that gates it:
   `GLPI_INV_DB_RESTART` — see `db-restart.md`
 - `POST /api/mariadb/variables/{name}` and `…/persist` —
   `GLPI_INV_VARIABLE_WRITES` — see `mariadb-variables.md`
-- the `glpi_inv` schema and its sampler — **no flag** — see below
+- the `glpi_inv` schema and its sampler — `GLPI_INV_SAMPLER` (since
+  2026-12-09; before that no flag) — see below
 - the php.ini tuning file — `GLPI_INV_PHP_WRITES` — see `php-tuning.md`
 - `POST /api/php/ini/{name}`, any other php.ini setting, into that same
   file — `GLPI_INV_PHP_INI_WRITES` (2026-12-03) — see `php-tuning.md`. Its
@@ -100,7 +101,19 @@ than a widening of an existing one. `POST /api/mariadb/engine` and its
 `GLPI_INV_ENGINE_WRITES` existed for part of 2026-11-14 — see
 [engine-page.md](engine-page.md) before reviving anything of that shape.
 
-## The sampler, and why it has no flag
+## The sampler, and why it now has a flag
+
+**2026-12-09: `GLPI_INV_SAMPLER`, off by default.** The reasoning below held
+for one laptop. It does not hold for an installer pointed at someone's
+production MariaDB, where a schema, an EVENT and `SET GLOBAL
+event_scheduler=ON` appearing on first start is exactly the unasked-for write
+the flag rule exists to stop (installer plan 2.6, `~/docs/gl-installer-plan.md`).
+Off means: no `ensure_sampler`, no PHP timing task, and the history pages
+show `SAMPLER_OFF` instead of reading old rows. The cost the paragraph below
+predicted is real and accepted: a fresh install records nothing until
+someone sets it. This laptop's env file needs `GLPI_INV_SAMPLER=1`.
+
+The original reasoning, kept for the record:
 
 Landed 2026-11-21. The backend creates `glpi_inv` — its own schema — at
 startup, with a

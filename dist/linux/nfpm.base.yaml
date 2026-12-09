@@ -1,0 +1,27 @@
+# nfpm package definition for .deb, .rpm and Arch (installer plan 4.2).
+# `just dist-linux` appends dist/gen/nfpm-contents.yaml (from dist/files.toml)
+# and the scripts with common.sh inlined, then runs nfpm. Not used directly.
+name: glpi-inv
+arch: amd64
+platform: linux
+version: ${GLPI_INV_VERSION}
+release: ${GLPI_INV_RELEASE}
+section: admin
+priority: optional
+maintainer: "glpi-inv <https://github.com/PieterdenEngelse/GLPI>"
+description: |-
+  Which GLPI inventory agents have stopped reporting.
+  A dashboard for GLPI: overdue agents, assets with no agent, and the API
+  rights its account holds. One static binary with the web UI embedded, a
+  systemd service that is installed stopped until credentials are set.
+vendor: glpi-inv
+homepage: https://github.com/PieterdenEngelse/GLPI
+license: MIT
+scripts:
+  preinstall: dist/gen/scripts/preinstall.sh
+  postinstall: dist/gen/scripts/postinstall.sh
+  preremove: dist/gen/scripts/preremove.sh
+  postremove: dist/gen/scripts/postremove.sh
+archlinux:
+  scripts:
+    postupgrade: dist/gen/scripts/postupgrade.sh

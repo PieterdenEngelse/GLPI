@@ -77,9 +77,26 @@ pub struct StatusHistoryReport {
     /// scheduler off. Not the same as a window with no samples in it.
     #[serde(default)]
     pub sampling: bool,
+    /// GLPI_INV_SAMPLER. `Some(false)`: recording is off by choice. None is
+    /// a backend from before the flag existed, when the sampler always ran.
+    #[serde(default)]
+    pub sampler_enabled: Option<bool>,
     #[serde(default)]
     pub history: Option<StatusHistory>,
 }
+
+impl StatusHistoryReport {
+    pub fn sampler_off(&self) -> bool {
+        self.sampler_enabled == Some(false)
+    }
+}
+
+/// What the history pages say when GLPI_INV_SAMPLER is off - one sentence
+/// for both, so the two pages cannot drift apart on what turning it on does.
+pub const SAMPLER_OFF: &str = "History sampling is off. To record it, set GLPI_INV_SAMPLER=1 in \
+     the env file and restart glpi-inv. That creates this app's own schema glpi_inv (never \
+     anything in glpi), one MariaDB EVENT that samples once a minute, and runs SET GLOBAL \
+     event_scheduler=ON; it also starts timing GLPI's PHP pages.";
 
 /// One of this backend's own routes, and what it costs to answer.
 #[derive(Clone, PartialEq, serde::Deserialize)]

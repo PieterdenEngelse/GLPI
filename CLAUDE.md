@@ -35,6 +35,22 @@ nix develop --command just --list
 | `just run` | run the backend | — |
 | `just probe <path>` | hit GLPI's API directly | — |
 
+Release packages, UI embedded (`embed-ui`): `nix build .#glpi-inv-static`
+(Linux, static musl) and `.#glpi-inv-windows`; `.#glpi-inv-ui` is the wasm
+bundle they embed. The flake sees only files git knows - `git add -N` a new
+source file - and the vendor hash moves with `Cargo.lock`
+(`toolchain-pins.md`). Installed files: `dist/files.toml`, rendered by
+`just dist-gen`. Linux packages: `just dist-linux` (.deb, .rpm,
+Arch, tarball + install.sh, PKGBUILD into `dist/out/`), tested on five
+distros by `just test-install` (rootless podman, ~15 min). Windows: `just dist-windows` (MSI + zip, built on Linux with wixl),
+`just test-windows` (Wine smoke test), `just lint-windows`;
+`docs/windows-checklist.md` is the test on real Windows. Modules for other hosts: `nixosModules.default` and
+`homeManagerModules.default` (`nix/`), tested by `just check-modules`.
+
+The binary also has installer subcommands (`backend/src/cli.rs`):
+`check-config`, `migrate`, `print-env-template`, `print-db-sql`, `--version`.
+`check-config` is the first thing to run after touching the env file.
+
 `cargo build` at the root builds **only** the backend (`default-members`).
 The frontend is a wasm target; building it as part of a host-target workspace
 build tries to link wasm into a native binary.
@@ -49,7 +65,14 @@ build tries to link wasm into a native binary.
   Tables it does not manage (`glpi_plugin_*`, this app's `glpi_inv`) are fair
   game.
 - **Each write path gets its own new `GLPI_INV_*` flag**, off by default.
-  Never widen an existing one. The `glpi_inv` sampler is the one exception.
+  Never widen an existing one. Since 2026-12-09 that includes the `glpi_inv`
+  sampler (`GLPI_INV_SAMPLER`), which until then had no flag.
+- **Every setting is registered in `backend/src/settings.rs`** and read
+  through `settings::var`. A test fails on a stray `env::var("GLPI…")`; the
+  installers' env template is generated from the registry.
+- **Every change to `glpi_inv`'s tables is a numbered migration** in
+  `backend/src/glpi/migrate.rs`, appended, never edited. No `CREATE TABLE`
+  anywhere else: `rule_log.rs` used to create its table on every read.
 - **Never judge a capability by what the code uses today.** This app is still
   being built; auditing by present usage has been wrong twice.
 - **Verify against the GLPI source or this install, never from memory.**
@@ -71,6 +94,7 @@ Read the file named before working on its area; each is self-contained.
 | `sql-reports.md` | the SQL reports: swcat `report/sql.php`, `glpi::sql_reports`, the read-only rules |
 | `engine-page.md` | before even considering a storage-engine page or write |
 | `login.md` | `backend/src/auth.rs`, the login screen, the `GLPI_INV_LDAP_*` settings |
+| `platform.md` | any route that runs a command, reads `/proc`, or touches `/etc/nixos`; the Windows build |
 
 Reference docs, not guidance: `docs/gl-rights.md` (endpoint-to-right mapping
 and fifteen traps), `docs/gl-db-api.md` (what a DB account does not buy),

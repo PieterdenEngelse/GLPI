@@ -38,7 +38,7 @@ pub struct Run {
 /// `cargo run` from the tree uses. GLPI_INV_DB_SCRIPT overrides for a
 /// deployment that puts it elsewhere.
 pub fn script_path() -> Option<PathBuf> {
-    if let Ok(p) = std::env::var("GLPI_INV_DB_SCRIPT") {
+    if let Some(p) = crate::settings::var("GLPI_INV_DB_SCRIPT") {
         let p = PathBuf::from(p);
         return p.is_file().then_some(p);
     }

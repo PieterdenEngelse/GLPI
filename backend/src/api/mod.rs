@@ -18,7 +18,24 @@ use axum::{
 };
 use serde::Serialize;
 
+use crate::platform::Capability;
+
 pub mod timing;
+
+#[cfg(feature = "embed-ui")]
+pub mod embedded;
+
+/// Whether this binary carries the web bundle itself (`embed-ui`).
+pub fn ui_embedded() -> bool {
+    #[cfg(feature = "embed-ui")]
+    {
+        embedded::present()
+    }
+    #[cfg(not(feature = "embed-ui"))]
+    {
+        false
+    }
+}
 
 // Handlers, one file per page area. Split out of this file on 2026-12-04;
 // the router, AppState and the shared helpers stay here.
@@ -73,6 +90,14 @@ pub struct AppState {
     /// When this process started, so the timings can say what window their
     /// request counts cover.
     pub started: std::time::Instant,
+
+    /// What this host can do (systemd, /proc, NixOS). Host-coupled routes
+    /// check it and answer 501 rather than failing as whatever is missing.
+    pub platform: crate::platform::Platform,
+
+    /// GLPI_INV_SAMPLER. Off: the history pages say so instead of querying
+    /// tables nothing is filling.
+    pub sampler: bool,
 
     pub glpi: Client,
     /// GLPI's base URL, echoed to the UI so info panels can link into GLPI's
@@ -306,6 +331,21 @@ pub fn router(state: Arc<AppState>) -> Router {
                         .fallback(tower_http::services::ServeFile::new(dir.join("index.html"))),
                 ),
         ),
+        // The bundle inside the binary. Only when no directory was found or
+        // named: GLPI_INV_STATIC_DIR still wins, so a page can be swapped
+        // without rebuilding the binary.
+        #[cfg(feature = "embed-ui")]
+        None if embedded::present() => {
+            use axum::handler::HandlerWithoutStateExt;
+            api.fallback_service(
+                tower::ServiceBuilder::new()
+                    .layer(tower_http::set_header::SetResponseHeaderLayer::overriding(
+                        CACHE_CONTROL,
+                        cache_control,
+                    ))
+                    .service(embedded::serve.into_service()),
+            )
+        }
         // No bundle built yet: the API still works, which is what `just probe`
         // and curl use. Serving a 404 here is honest - there is nothing to
         // serve - and better than failing to start.
@@ -333,6 +373,8 @@ struct Health {
     status: &'static str,
     version: &'static str,
     glpi_url: String,
+    /// So the frontend can leave out links this host cannot serve.
+    platform: crate::platform::Platform,
 }
 
 async fn health(State(state): State<Arc<AppState>>) -> Json<Health> {
@@ -340,6 +382,7 @@ async fn health(State(state): State<Arc<AppState>>) -> Json<Health> {
         status: "ok",
         version: env!("CARGO_PKG_VERSION"),
         glpi_url: state.glpi_url.clone(),
+        platform: state.platform.clone(),
     })
 }
 

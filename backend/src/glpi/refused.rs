@@ -72,14 +72,110 @@ pub struct Db {
     /// Visible to `super::sampler`, which creates this app's own schema
     /// through the same pool rather than opening a second one.
     pub(super) pool: mysql_async::Pool,
+    /// How the URL logs in and travels, for the Status page.
+    pub link: DbLink,
+}
+
+/// How GLPI_DB_URL authenticates. Installer plan 2.3a: both are supported,
+/// chosen by the URL alone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DbLogin {
+    /// No password: MariaDB's unix_socket plugin asks the kernel which OS
+    /// user is connecting. Only possible over the socket.
+    OsUser,
+    Password,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DbTransport {
+    /// `?socket=...`: never leaves the machine.
+    Socket,
+    /// TCP to localhost / 127.0.0.1 / ::1: never reaches a network.
+    LoopbackTcp,
+    TlsTcp,
+    /// TCP to another host in clear. Only with GLPI_INV_DB_INSECURE.
+    PlainTcp,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub struct DbLink {
+    pub login: DbLogin,
+    pub transport: DbTransport,
+}
+
+impl DbLink {
+    fn of(opts: &mysql_async::Opts) -> Self {
+        let login = if opts.pass().is_some_and(|p| !p.is_empty()) {
+            DbLogin::Password
+        } else {
+            DbLogin::OsUser
+        };
+        let host = opts.ip_or_hostname();
+        let transport = if opts.socket().is_some() {
+            DbTransport::Socket
+        } else if opts.ssl_opts().is_some() {
+            DbTransport::TlsTcp
+        } else if matches!(host, "localhost" | "127.0.0.1" | "::1" | "[::1]") {
+            DbTransport::LoopbackTcp
+        } else {
+            DbTransport::PlainTcp
+        };
+        DbLink { login, transport }
+    }
 }
 
 impl Db {
-    pub fn new(url: &str) -> Result<Self> {
-        let opts = mysql_async::Opts::from_url(url).context("parsing GLPI_DB_URL")?;
+    /// `ca_file` (GLPI_DB_CA_FILE) adds a trusted root and turns TLS on.
+    /// A non-loopback TCP URL without TLS is refused unless `insecure`
+    /// (GLPI_INV_DB_INSECURE): the driver had no TLS at all until
+    /// 2026-12-09, so such a URL would send the password in clear.
+    ///
+    /// Errors never quote the URL: it may carry the password.
+    pub fn new(url: &str, ca_file: Option<&str>, insecure: bool) -> Result<Self> {
+        let mut opts = mysql_async::Opts::from_url(url).context("parsing GLPI_DB_URL")?;
+        if let Some(ca) = ca_file {
+            anyhow::ensure!(
+                std::path::Path::new(ca).is_file(),
+                "GLPI_DB_CA_FILE {ca} does not exist"
+            );
+            let ssl = opts
+                .ssl_opts()
+                .cloned()
+                .unwrap_or_default()
+                .with_root_certs(vec![std::path::PathBuf::from(ca).into()]);
+            opts = mysql_async::OptsBuilder::from_opts(opts)
+                .ssl_opts(ssl)
+                .into();
+        }
+        let link = DbLink::of(&opts);
+        anyhow::ensure!(
+            link.transport != DbTransport::PlainTcp || insecure,
+            "GLPI_DB_URL is TCP to {} without TLS, which would send the password and every \
+             row in clear. Add ?require_ssl=true (and GLPI_DB_CA_FILE for a private CA), use \
+             the socket, or set GLPI_INV_DB_INSECURE=1 to accept it.",
+            opts.ip_or_hostname()
+        );
         Ok(Self {
             pool: mysql_async::Pool::new(opts),
+            link,
         })
+    }
+
+    /// `SELECT VERSION()`: the cheapest proof the URL, login and transport
+    /// all work. For `check-config`.
+    pub async fn server_version(&self) -> Result<String> {
+        let mut conn = self
+            .pool
+            .get_conn()
+            .await
+            .context("connecting to GLPI's database")?;
+        let v: Option<String> = "SELECT VERSION()"
+            .first(&mut conn)
+            .await
+            .context("SELECT VERSION()")?;
+        Ok(v.unwrap_or_default())
     }
 
     /// Recent refusals, newest first, restricted to the entities the caller
@@ -2721,5 +2817,61 @@ mod innodb_tests {
             innodb_group("innodb_buffer_pool_size"),
             "Memory & Buffer Pool"
         );
+    }
+}
+
+#[cfg(test)]
+mod link_tests {
+    use super::*;
+
+    fn link(url: &str) -> DbLink {
+        DbLink::of(&mysql_async::Opts::from_url(url).unwrap())
+    }
+
+    #[test]
+    fn todays_url_is_os_user_over_the_socket() {
+        let l = link("mysql://pde@localhost/glpi?socket=/run/mysqld/mysqld.sock");
+        assert_eq!(l.login, DbLogin::OsUser);
+        assert_eq!(l.transport, DbTransport::Socket);
+    }
+
+    #[test]
+    fn a_password_url_to_another_host_is_plain_unless_tls_is_asked_for() {
+        let l = link("mysql://inv:pw@db.example:3306/glpi");
+        assert_eq!(
+            l,
+            DbLink {
+                login: DbLogin::Password,
+                transport: DbTransport::PlainTcp
+            }
+        );
+        let l = link("mysql://inv:pw@db.example:3306/glpi?require_ssl=true");
+        assert_eq!(l.transport, DbTransport::TlsTcp);
+    }
+
+    #[test]
+    fn loopback_tcp_is_not_a_network() {
+        assert_eq!(
+            link("mysql://inv:pw@127.0.0.1:3306/glpi").transport,
+            DbTransport::LoopbackTcp
+        );
+    }
+
+    #[test]
+    fn plain_tcp_to_another_host_is_refused_without_the_override() {
+        let err = Db::new("mysql://inv:secretpw@db.example/glpi", None, false)
+            .err()
+            .expect("must refuse");
+        let msg = format!("{err:#}");
+        assert!(msg.contains("GLPI_INV_DB_INSECURE"), "{msg}");
+        assert!(
+            !msg.contains("secretpw"),
+            "the error must not quote the password"
+        );
+    }
+
+    #[tokio::test]
+    async fn plain_tcp_is_accepted_with_the_override() {
+        assert!(Db::new("mysql://inv:pw@db.example/glpi", None, true).is_ok());
     }
 }

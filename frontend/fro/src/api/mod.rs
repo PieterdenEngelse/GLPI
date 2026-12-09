@@ -154,6 +154,10 @@ pub enum ApiError {
     Upstream(u16, String),
     /// It answered 2xx; this bundle could not read the reply.
     Unreadable(String),
+    /// It answered 501: the backend works, but the host it runs on cannot do
+    /// this (no systemd, no /proc, not NixOS). Its own sentence. Neither a
+    /// fault nor an empty result, so it gets its own state.
+    Unavailable(String),
 }
 
 impl ApiError {
@@ -177,8 +181,20 @@ impl ApiError {
     /// zero bytes, which would otherwise render as "405: " and say less than
     /// the number alone.
     fn upstream(status: reqwest::StatusCode, body: String) -> Self {
-        let msg = serde_json::from_str::<serde_json::Value>(&body)
-            .ok()
+        let parsed = serde_json::from_str::<serde_json::Value>(&body).ok();
+        // backend/src/platform.rs: 501 with an `unavailable` key is a host
+        // without the capability, not a refusal.
+        if status == reqwest::StatusCode::NOT_IMPLEMENTED {
+            if let Some(v) = parsed.as_ref().filter(|v| v.get("unavailable").is_some()) {
+                let msg = v
+                    .get("error")
+                    .and_then(|e| e.as_str())
+                    .unwrap_or("Not available on this host.")
+                    .to_string();
+                return ApiError::Unavailable(msg);
+            }
+        }
+        let msg = parsed
             .and_then(|v| v.get("error").and_then(|e| e.as_str()).map(str::to_string))
             .filter(|m| !m.trim().is_empty())
             .or_else(|| {
@@ -203,6 +219,11 @@ impl ApiError {
     pub fn is_upstream(&self) -> bool {
         matches!(self, ApiError::Upstream(..))
     }
+
+    /// True when this host cannot serve the page at all.
+    pub fn is_unavailable(&self) -> bool {
+        matches!(self, ApiError::Unavailable(_))
+    }
 }
 
 impl std::fmt::Display for ApiError {
@@ -210,7 +231,9 @@ impl std::fmt::Display for ApiError {
     /// a skew depends on whether there is room to say "reload".
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            ApiError::Unreachable(m) | ApiError::Unreadable(m) => write!(f, "{m}"),
+            ApiError::Unreachable(m) | ApiError::Unreadable(m) | ApiError::Unavailable(m) => {
+                write!(f, "{m}")
+            }
             ApiError::Upstream(status, m) => write!(f, "{status}: {m}"),
         }
     }

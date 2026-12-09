@@ -64,7 +64,7 @@ build-frontend-release: css-build
 #
 # Build the backend with the deploy profile.
 build-deploy:
-    cargo build --profile deploy
+    GLPI_INV_GIT_REV=$(git rev-parse --short HEAD)$(git diff --quiet HEAD || echo -dirty) cargo build --profile deploy
 
 # Build the wasm bundle with the deploy profile.
 build-frontend-deploy: css-build
@@ -124,6 +124,143 @@ prune-bundles dir:
            -o -name 'output-*.css' \) \
         ! -name "$js" ! -name "$wasm" ! -name "$css" -delete
     echo "$d: ${before} MB -> $(du -sm "$d" | cut -f1) MB (kept $js, $wasm, $css)"
+
+# Cross-compile the backend for Windows (installer plan, phase 1). Its own
+# dev shell (fenix toolchain + mingw, see flake.nix) and its own target dir,
+# so the everyday build cache is untouched. Callable from inside the default
+# shell too: it starts the windows shell itself.
+#
+# Build the backend for x86_64-pc-windows-gnu.
+build-windows:
+    nix develop .#windows --command cargo build -p glpi-inv-backend --target x86_64-pc-windows-gnu --target-dir target/win
+
+# Render every installer's file list from dist/files.toml into dist/gen/
+# (installer plan 2.7c): nfpm contents, the WiX fragment, install.sh's file
+# section, the tarball manifest. dist-gen has its own Cargo.lock on purpose -
+# see its Cargo.toml.
+#
+# Render installer file lists from dist/files.toml.
+dist-gen:
+    cargo run -q --manifest-path tools/dist-gen/Cargo.toml -- .
+
+# The NixOS module's VM test and the Home Manager module's check (installer
+# plan phase 5). The VM boots under KVM; the first run builds the release
+# package, so it is minutes, not seconds.
+#
+# Test the NixOS and Home Manager modules.
+check-modules:
+    nix build .#checks.x86_64-linux.hm-module .#checks.x86_64-linux.nixos-module -L --no-link
+
+# Stage the Linux release inputs into dist/stage/linux: the static binary
+# (UI embedded) and the env template it prints. Both are what dist/files.toml
+# calls @bin and @env-template.
+#
+# Build and stage the static Linux binary and env template.
+dist-stage-linux:
+    nix build .#glpi-inv-static -o result-static
+    mkdir -p dist/stage/linux
+    install -m755 result-static/bin/glpi-inv dist/stage/linux/glpi-inv
+    dist/stage/linux/glpi-inv print-env-template --os linux > dist/stage/linux/env
+
+# .deb, .rpm and Arch packages (nfpm), the tarball with install.sh, and the
+# PKGBUILD, into dist/out/ (installer plan 4.2-4.4). `release` is the package
+# release number; the install tests build a 2 to exercise a real upgrade.
+#
+# Build the Linux packages and tarball into dist/out.
+dist-linux release="1": dist-gen dist-stage-linux
+    #!/usr/bin/env bash
+    set -euo pipefail
+    v=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+    rm -rf dist/gen/scripts && mkdir -p dist/gen/scripts dist/out
+    # This release's packages only - a glob here once matched the other
+    # release's .sha256 (it contains a "2").
+    rm -f dist/out/glpi-inv_${v}-{{release}}_amd64.deb dist/out/glpi-inv-${v}-{{release}}.x86_64.rpm \
+          dist/out/glpi-inv-${v}-{{release}}-x86_64.pkg.tar.zst
+    # nfpm and pacman cannot source a file, so common.sh goes inline.
+    for f in dist/linux/scripts/p*.sh; do
+        awk -v common=dist/linux/scripts/common.sh \
+            '/^#COMMON#$/ { while ((getline l < common) > 0) print l; next } { print }' \
+            "$f" > dist/gen/scripts/$(basename "$f")
+    done
+    cat dist/linux/nfpm.base.yaml dist/gen/nfpm-contents.yaml > dist/gen/nfpm.yaml
+    for p in deb rpm archlinux; do
+        GLPI_INV_VERSION=$v GLPI_INV_RELEASE={{release}} \
+            nfpm package --config dist/gen/nfpm.yaml --packager $p --target dist/out/
+    done
+    # The tarball: what dist/gen/tarball.tsv lists, plus install.sh and its
+    # two helpers. Only for release 1 - a tarball has no release number.
+    if [ "{{release}}" = 1 ]; then
+        t=glpi-inv-$v-x86_64-linux; d=dist/gen/$t
+        rm -rf "$d"; mkdir -p "$d"
+        grep -v '^#' dist/gen/tarball.tsv | while IFS=$'\t' read -r from to; do
+            mkdir -p "$d/$(dirname "$to")"; cp "$from" "$d/$to"
+        done
+        cp dist/linux/install.sh dist/linux/scripts/common.sh dist/gen/install-files.sh "$d/"
+        chmod 755 "$d/install.sh"
+        tar -C dist/gen --owner=0 --group=0 -czf dist/out/$t.tar.gz $t
+        sum=$(sha256sum dist/out/$t.tar.gz | cut -d' ' -f1)
+        (cd dist/out && sha256sum $t.tar.gz > $t.tar.gz.sha256)
+        # PKGBUILD + its install hooks, each hook a subshell so a script's
+        # set -e / exit cannot reach pacman's own shell.
+        sed -e "s/@VERSION@/$v/" -e "s/@RELEASE@/{{release}}/" -e "s/@SHA256@/$sum/" \
+            dist/arch/PKGBUILD.in > dist/out/PKGBUILD
+        for hook in pre_install:preinstall post_install:postinstall post_upgrade:postupgrade \
+                    pre_remove:preremove post_remove:postremove; do
+            printf '%s() (\n' "${hook%%:*}"
+            grep -v '^#!' dist/gen/scripts/${hook#*:}.sh
+            printf ')\n\n'
+        done > dist/out/glpi-inv.install
+    fi
+    ls -l dist/out
+
+# The Windows MSI and zip into dist/out (installer plan 4.5). The MSI is
+# built here, on Linux, by msitools' wixl from dist/windows/glpi-inv.wxs and
+# the generated dist/gen/wix-files.wxs. `version` overrides the MSI's
+# ProductVersion only - the Windows test builds a higher one to exercise a
+# real major upgrade; the binary inside is the same.
+#
+# Build the Windows MSI and zip into dist/out.
+dist-windows version="": dist-gen
+    #!/usr/bin/env bash
+    set -euo pipefail
+    v="{{version}}"; [ -n "$v" ] || v=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+    nix build .#glpi-inv-windows -o result-windows
+    mkdir -p dist/stage/windows dist/out
+    install -m644 result-windows/bin/glpi-inv.exe dist/stage/windows/glpi-inv.exe
+    # No env file in the MSI or zip: secure-config / install-service create
+    # it from the template when absent (backend/src/winsvc.rs says why).
+    wixl -a x64 -D Version=$v -o dist/out/glpi-inv-$v-x64.msi dist/windows/glpi-inv.wxs dist/gen/wix-files.wxs
+    # The zip, for installing without the MSI: install-service does what the
+    # MSI's ServiceInstall + secure-config do.
+    z=$PWD/dist/out/glpi-inv-$v-windows-x64.zip; rm -f "$z"
+    (cd dist/stage/windows && zip -q "$z" glpi-inv.exe) && zip -qj "$z" README.md
+    (cd dist/out && sha256sum glpi-inv-$v-x64.msi glpi-inv-$v-windows-x64.zip > glpi-inv-$v-windows.sha256)
+    ls -l dist/out/glpi-inv-$v-*
+
+# The Windows artefacts under Wine: the .exe, the MSI's install, service,
+# custom action, upgrade (to a 0.1.1 MSI built here) and uninstall, and the
+# zip's install-service. Wine is not Windows - docs/windows-checklist.md is
+# the real test, on Windows.
+#
+# Smoke-test the MSI and zip under Wine.
+test-windows: dist-windows (dist-windows "0.1.1")
+    nix shell --inputs-from . nixpkgs#wineWow64Packages.stable nixpkgs#unzip --command ./scripts/test-windows.sh
+
+# Install tests in containers with systemd as PID 1 (installer plan 5):
+# package install/upgrade/remove, the tarball's install.sh, and (arch) the
+# PKGBUILD. Rootless podman, nothing system-wide configured; images cached in
+# ~/.cache/glpi-inv-containers. Builds both releases it needs first.
+#
+# Test the Linux packages in containers: debian ubuntu fedora opensuse arch, or all.
+test-install distro="all": dist-linux (dist-linux "2")
+    ./scripts/test-install.sh {{distro}}
+
+# Clippy for the Windows target: winsvc.rs and every #[cfg(windows)] path,
+# which `gate-rust` (host target) never compiles.
+#
+# Lint the Windows build.
+lint-windows:
+    nix develop .#windows --command cargo clippy -p glpi-inv-backend --target x86_64-pc-windows-gnu --target-dir target/win -- -D warnings
 
 # Everything, launching nothing.
 build-all: build-release build-frontend-release
@@ -233,6 +370,10 @@ check-info-tabs:
 # The above plus clippy, for Rust code paths. Slower.
 gate-rust: gate
     cargo clippy --all-targets -- -D warnings
+    # The embed-ui path (api/embedded.rs) compiles only with the feature, so
+    # the line above never sees it. Any existing directory satisfies the
+    # compile-time GLPI_INV_UI_DIR for a lint; what gets embedded is moot.
+    GLPI_INV_UI_DIR=$PWD/frontend/fro/assets cargo clippy -p glpi-inv-backend --features embed-ui -- -D warnings
     # The frontend is NOT covered by the line above. `default-members` is the
     # backend, and the frontend is a wasm target, so a root clippy never
     # compiles it - this recipe reported green while the UI was broken until

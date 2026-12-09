@@ -2,37 +2,182 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
-use glpi_inv_backend::{api, config::Config, glpi, logs};
+use glpi_inv_backend::{api, check, cli, cli::Cmd, config::Config, glpi, logs, platform, settings};
 
-#[tokio::main]
-async fn main() -> Result<()> {
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "glpi_inv_backend=info,tower_http=warn".into()),
-        )
-        .init();
+#[cfg(windows)]
+mod winsvc;
+
+/// Version plus the commit, when the build was given one (`just
+/// build-deploy` passes GLPI_INV_GIT_REV; a plain cargo build has none).
+fn version() -> String {
+    match option_env!("GLPI_INV_GIT_REV") {
+        Some(rev) if !rev.is_empty() => format!("{} ({rev})", env!("CARGO_PKG_VERSION")),
+        _ => env!("CARGO_PKG_VERSION").to_string(),
+    }
+}
+
+/// Not `#[tokio::main]`: a Windows service's thread belongs to the Service
+/// Control Manager first, and it builds its own runtime (winsvc.rs).
+fn main() -> Result<()> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let cmd = match cli::parse(&args) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("{e}\n{}", cli::USAGE);
+            std::process::exit(2);
+        }
+    };
+    match cmd {
+        Cmd::RunService | Cmd::InstallService | Cmd::UninstallService | Cmd::SecureConfig => {
+            windows_only(cmd)
+        }
+        other => tokio::runtime::Runtime::new()
+            .context("starting the runtime")?
+            .block_on(async_main(other)),
+    }
+}
+
+#[cfg(windows)]
+fn windows_only(cmd: Cmd) -> Result<()> {
+    match cmd {
+        Cmd::RunService => winsvc::run(),
+        Cmd::InstallService => winsvc::install(),
+        Cmd::UninstallService => winsvc::uninstall(),
+        Cmd::SecureConfig => winsvc::secure_config(),
+        _ => unreachable!("main routes only the service commands here"),
+    }
+}
+
+#[cfg(not(windows))]
+fn windows_only(_: Cmd) -> Result<()> {
+    anyhow::bail!(
+        "that command is for Windows. On Linux the service is a systemd unit: \
+         see the package's message, or install.sh --help"
+    )
+}
+
+/// Where `serve` logs: the console, or (the Windows service) a directory of
+/// daily files.
+pub(crate) enum LogTo {
+    Stdout,
+    #[cfg_attr(not(windows), allow(dead_code))]
+    Dir(PathBuf),
+}
+
+async fn async_main(cmd: Cmd) -> Result<()> {
+    // The three that need no settings at all.
+    let (config_path, mode) = match cmd {
+        Cmd::Version => {
+            println!("glpi-inv-backend {}", version());
+            return Ok(());
+        }
+        Cmd::Template { windows } => {
+            print!("{}", settings::template(windows));
+            return Ok(());
+        }
+        Cmd::DbSql(a) => {
+            print!("{}", cli::db_sql(&a));
+            return Ok(());
+        }
+        Cmd::Serve { config } => (config, Mode::Serve),
+        Cmd::CheckConfig { config } => (config, Mode::Check),
+        Cmd::Migrate { config } => (config, Mode::Migrate),
+        Cmd::RunService | Cmd::InstallService | Cmd::UninstallService | Cmd::SecureConfig => {
+            unreachable!("main routes the service commands before the runtime")
+        }
+    };
+
+    // Before logging: RUST_LOG itself may be in the file. Its warnings are
+    // held and logged once tracing is up.
+    let loaded = settings::load(config_path.as_deref())?;
+
+    match mode {
+        Mode::Serve => {}
+        Mode::Check => {
+            let ok = check::run(&loaded, find_static_dir(), &platform::Platform::detect()).await;
+            std::process::exit(if ok { 0 } else { 1 });
+        }
+        Mode::Migrate => {
+            for w in &loaded.warnings {
+                eprintln!("note: {w}");
+            }
+            let cfg = Config::from_env()?;
+            let url = cfg
+                .db_url
+                .as_deref()
+                .context("GLPI_DB_URL is not set: there is no database to migrate")?;
+            let db = glpi::refused::Db::new(url, cfg.db_ca_file.as_deref(), cfg.db_insecure)?;
+            let m = db.migrate().await?;
+            if m.applied.is_empty() {
+                println!(
+                    "glpi_inv is at version {}, the latest this binary knows; nothing to do",
+                    m.after
+                );
+            } else {
+                println!(
+                    "glpi_inv migrated from version {} to {} (applied {:?})",
+                    m.before, m.after, m.applied
+                );
+            }
+            return Ok(());
+        }
+    }
+
+    // Console mode: Ctrl-C stops it cleanly, letting in-flight requests end.
+    serve(loaded, LogTo::Stdout, async {
+        let _ = tokio::signal::ctrl_c().await;
+    })
+    .await
+}
+
+/// The service itself, until `shutdown` completes. Called by the console
+/// (`glpi-inv`) and by the Windows service (`run-service`) with its own
+/// stop signal and log directory.
+pub(crate) async fn serve(
+    loaded: settings::Loaded,
+    log_to: LogTo,
+    shutdown: impl std::future::Future<Output = ()> + Send + 'static,
+) -> Result<()> {
+    let filter = || {
+        settings::var("RUST_LOG")
+            .and_then(|f| tracing_subscriber::EnvFilter::try_new(f).ok())
+            .unwrap_or_else(|| "glpi_inv_backend=info,tower_http=warn".into())
+    };
+    // Held to the end of `serve`: dropping it flushes the file writer.
+    let _log_guard = match log_to {
+        LogTo::Stdout => {
+            tracing_subscriber::fmt().with_env_filter(filter()).init();
+            None
+        }
+        LogTo::Dir(dir) => Some(log_to_dir(&dir, filter())?),
+    };
+
+    tracing::info!("glpi-inv-backend {}", version());
+    match &loaded.path {
+        Some(p) => tracing::info!("settings from {} (environment overrides it)", p.display()),
+        None => tracing::info!("no env file found; settings from the environment only"),
+    }
+    for w in &loaded.warnings {
+        tracing::warn!("{w}");
+    }
 
     let cfg = Config::from_env()?;
     tracing::info!("GLPI at {}", cfg.glpi_url);
+    if let Some(ca) = cfg.ca_file.as_deref() {
+        let n = glpi::trust_ca_file(ca)?;
+        tracing::info!("trusting {n} extra CA certificate(s) for GLPI from {ca}");
+    }
 
     // Serve the dx bundle if it has been built. dx writes under
     // target/dx/<crate>/<profile>/web/public - overridable because that path
     // is a dx implementation detail, not a promise.
-    let static_dir = std::env::var("GLPI_INV_STATIC_DIR")
-        .ok()
-        .map(PathBuf::from)
-        .or_else(|| {
-            std::env::current_exe()
-                .ok()
-                .map(|exe| bundle_candidates(&exe))
-                .unwrap_or_default()
-                .into_iter()
-                .find(|d| d.join("index.html").is_file())
-        });
+    let static_dir = find_static_dir();
 
     match &static_dir {
         Some(d) => tracing::info!("serving web bundle from {}", d.display()),
+        None if api::ui_embedded() => {
+            tracing::info!("serving the web bundle embedded in this binary")
+        }
         None => {
             tracing::info!("no web bundle found; API only (build it with `just build-frontend`)")
         }
@@ -40,20 +185,33 @@ async fn main() -> Result<()> {
 
     // Before the state: the two GLPI clients take a handle too, to say why
     // a login was refused (glpi::account).
-    let db = cfg
-        .db_url
-        .as_deref()
-        .and_then(|u| match glpi::refused::Db::new(u) {
+    let db = cfg.db_url.as_deref().and_then(|u| {
+        match glpi::refused::Db::new(u, cfg.db_ca_file.as_deref(), cfg.db_insecure) {
             Ok(db) => {
-                tracing::info!("GLPI database configured for refused submissions");
+                tracing::info!(
+                    "GLPI database configured: login {:?}, transport {:?}",
+                    db.link.login,
+                    db.link.transport
+                );
                 Some(db)
             }
             Err(e) => {
                 tracing::warn!("GLPI_DB_URL unusable, Refused page disabled: {e:#}");
                 None
             }
-        });
+        }
+    });
+    let platform = platform::Platform::detect();
+    match platform.missing().as_slice() {
+        [] => tracing::info!("platform {}: every host feature available", platform.os),
+        m => tracing::info!(
+            "platform {}: host features unavailable here, their pages answer 501: {m:?}",
+            platform.os
+        ),
+    }
     let state = Arc::new(api::AppState {
+        platform,
+        sampler: cfg.sampler,
         timings: Default::default(),
         nginx_tuning: cfg
             .nginx_tuning
@@ -133,7 +291,14 @@ async fn main() -> Result<()> {
     // a truthful "nothing is sampling" state for exactly this.
     //
     // Touches `glpi_inv` and nothing in `glpi`. See glpi::sampler.
-    if let Some(db) = state.db.as_ref() {
+    // GLPI_INV_SAMPLER, off by default (installer plan 2.6): with it off,
+    // nothing below runs, so no schema, no EVENT, no event_scheduler change
+    // and no PHP timing task.
+    if !cfg.sampler {
+        tracing::info!(
+            "history sampler off (GLPI_INV_SAMPLER unset): no glpi_inv schema, EVENT or PHP timings"
+        );
+    } else if let Some(db) = state.db.as_ref() {
         match db.ensure_sampler().await {
             Ok(()) => tracing::info!(
                 "history sampler ready: {}.status_samples, one sample a minute",
@@ -148,6 +313,7 @@ async fn main() -> Result<()> {
     // configured - with neither, the PHP history page says nothing is being
     // sampled, which is true and is a state it renders.
     match (state.db.as_ref(), cfg.php_sample_seconds) {
+        _ if !cfg.sampler => {}
         (Some(db), Some(secs)) => glpi::php_sampler::spawn(
             db.clone(),
             cfg.glpi_url.clone(),
@@ -166,8 +332,53 @@ async fn main() -> Result<()> {
         .with_context(|| format!("binding {}", cfg.bind))?;
     tracing::info!("listening on http://{}", cfg.bind);
 
-    axum::serve(listener, app).await.context("serving")?;
+    axum::serve(listener, app)
+        .with_graceful_shutdown(shutdown)
+        .await
+        .context("serving")?;
+    tracing::info!("stopped");
     Ok(())
+}
+
+#[cfg(windows)]
+fn log_to_dir(
+    dir: &Path,
+    filter: tracing_subscriber::EnvFilter,
+) -> Result<tracing_appender::non_blocking::WorkerGuard> {
+    std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+    let (writer, guard) =
+        tracing_appender::non_blocking(tracing_appender::rolling::daily(dir, "glpi-inv.log"));
+    tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_ansi(false)
+        .with_writer(writer)
+        .init();
+    Ok(guard)
+}
+
+#[cfg(not(windows))]
+fn log_to_dir(_: &Path, _: tracing_subscriber::EnvFilter) -> Result<()> {
+    unreachable!("only the Windows service logs to a directory")
+}
+
+enum Mode {
+    Serve,
+    Check,
+    Migrate,
+}
+
+/// GLPI_INV_STATIC_DIR, else the first bundle found beside the binary.
+fn find_static_dir() -> Option<PathBuf> {
+    settings::var("GLPI_INV_STATIC_DIR")
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::current_exe()
+                .ok()
+                .map(|exe| bundle_candidates(&exe))
+                .unwrap_or_default()
+                .into_iter()
+                .find(|d| d.join("index.html").is_file())
+        })
 }
 
 /// Candidate bundle directories, in preference order, for a backend binary

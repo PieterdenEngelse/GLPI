@@ -227,6 +227,29 @@ Credentials, once: `docs/oauth-setup.md`. Both GLPI APIs and the OAuth flow
 ship **disabled**, and GLPI advertises its endpoints on the wrong port until
 `url_base` is set — that document covers both.
 
+## Installing it
+
+One binary with the web UI built in, as packages for each platform. It
+installs **stopped**: fill in the env file (`glpi-inv print-env-template`
+lists every setting), run `glpi-inv check-config`, then start the service.
+
+| platform | how | built by |
+|---|---|---|
+| NixOS | `nixosModules.default` (system service) or `homeManagerModules.default` (user service), see `nix/` | the flake |
+| Debian, Ubuntu | `.deb` | `just dist-linux` |
+| Fedora, openSUSE | `.rpm` (unsigned for now: Fedora 45 needs `rpm -i --nosignature`) | `just dist-linux` |
+| Arch | `.pkg.tar.zst`, or the PKGBUILD | `just dist-linux` |
+| any Linux | tarball + `install.sh --system` or `--user` | `just dist-linux` |
+| Windows | `.msi` (a Windows service, manual start), or the zip + `glpi-inv install-service` | `just dist-windows` |
+
+**Windows status: built and tested under Wine, not yet on Windows itself.**
+[docs/windows-checklist.md](docs/windows-checklist.md) is the test to run
+there. The MSI is unsigned, so SmartScreen will warn.
+
+Linux packages are tested on Debian 13, Ubuntu 26.04, Fedora 45, openSUSE
+Leap 16 and Arch by `just test-install`; the NixOS module by a VM test,
+`just check-modules`.
+
 ## Why axum and not actix-web
 
 RERAG is actix-web. This matches the GLPI engine and nixdash instead, so one

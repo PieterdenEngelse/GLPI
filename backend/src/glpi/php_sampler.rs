@@ -45,7 +45,7 @@ const TIMEOUT: Duration = Duration::from_secs(20);
 /// about.
 pub fn spawn(db: Db, glpi_url: String, every: Duration) {
     tokio::spawn(async move {
-        let client = match reqwest::Client::builder().timeout(TIMEOUT).build() {
+        let client = match super::http().timeout(TIMEOUT).build() {
             Ok(c) => c,
             Err(e) => {
                 tracing::warn!("PHP sampler not started, no HTTP client: {e:#}");

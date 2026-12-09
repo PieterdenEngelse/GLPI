@@ -16,10 +16,12 @@
 //! second switch would let changes happen unrecorded, which is the one
 //! outcome it exists to prevent.
 //!
-//! WHY THE TABLE IS CREATED ON USE, not at startup with the sampler's:
-//! nothing reads or writes it until a rule is applied or its log is shown,
-//! and creating it there keeps startup unchanged. IF NOT EXISTS makes every
-//! call after the first a no-op.
+//! THE TABLE IS MIGRATION 2 since 2026-12-09 (`glpi::migrate`). Until then
+//! every read and write ran its CREATE TABLE, so even showing the log page
+//! created a schema. Now the first write in a process runs the migrations
+//! (`ensure_migrated`) - deliberately not tied to GLPI_INV_SAMPLER, or a rule
+//! applied with the sampler off would go unrecorded - and a read creates
+//! nothing: a missing table is an install where no rule has been applied.
 use anyhow::{Context, Result};
 use mysql_async::prelude::*;
 use serde::Serialize;
@@ -61,7 +63,7 @@ pub struct Action {
     pub error: Option<String>,
 }
 
-fn create_sql() -> String {
+pub(super) fn create_sql() -> String {
     // old_id/new_id beside the names: the names are for reading, the ids
     // are what a revert would PATCH back. Keyed for the one read this has,
     // newest first.
@@ -88,28 +90,13 @@ fn create_sql() -> String {
 
 impl Db {
     async fn rule_log_conn(&self) -> Result<mysql_async::Conn> {
-        let mut conn = self
-            .pool
-            .get_conn()
-            .await
-            .context("connecting to MariaDB")?;
-        format!(
-            "CREATE DATABASE IF NOT EXISTS {SCHEMA} \
-             CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
-        )
-        .ignore(&mut conn)
-        .await
-        .with_context(|| format!("creating the {SCHEMA} schema"))?;
-        create_sql()
-            .ignore(&mut conn)
-            .await
-            .context("creating the rule_actions table")?;
-        Ok(conn)
+        self.pool.get_conn().await.context("connecting to MariaDB")
     }
 
     /// Records one action. Parameterised: item names come from GLPI and are
     /// never spliced into the SQL.
     pub async fn log_rule_action(&self, a: &NewAction<'_>) -> Result<()> {
+        self.ensure_migrated().await?;
         let mut conn = self.rule_log_conn().await?;
         conn.exec_drop(
             format!(
@@ -152,7 +139,7 @@ impl Db {
             bool,
             Option<String>,
         );
-        let rows: Vec<Row> = conn
+        let rows: Vec<Row> = match conn
             .exec(
                 format!(
                     "SELECT id, DATE_FORMAT(at, '%Y-%m-%d %H:%i:%s'), rule, itemtype, \
@@ -162,7 +149,14 @@ impl Db {
                 (limit,),
             )
             .await
-            .context("reading rule_actions")?;
+        {
+            Ok(r) => r,
+            // ER_NO_SUCH_TABLE: never migrated, so no rule was ever applied
+            // here. That IS an empty log - unlike an unreachable server,
+            // which still fails below.
+            Err(mysql_async::Error::Server(e)) if e.code == 1146 => Vec::new(),
+            Err(e) => return Err(e).context("reading rule_actions"),
+        };
         Ok(rows
             .into_iter()
             .map(

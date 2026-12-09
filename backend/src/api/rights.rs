@@ -321,6 +321,7 @@ pub(super) async fn security_posture(
             url_base: cfg_str("url_base"),
             enable_api: cfg_bool("enable_api"),
             enable_api_login_credentials: cfg_bool("enable_api_login_credentials"),
+            db: state.db.as_ref().map(|d| d.link),
         }),
         posture::versions(cfg_str("version"), &agents),
     ]))

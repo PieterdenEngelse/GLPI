@@ -39,7 +39,7 @@ static RUNNING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// binary (`just deploy` copies it there), then the repo's own copy for a
 /// `cargo run` from the tree. The same order as db_restart::script_path.
 pub fn script_path() -> Option<PathBuf> {
-    if let Ok(p) = std::env::var("GLPI_INV_COPY_SCRIPT") {
+    if let Some(p) = crate::settings::var("GLPI_INV_COPY_SCRIPT") {
         let p = PathBuf::from(p);
         return p.is_file().then_some(p);
     }

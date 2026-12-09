@@ -5,6 +5,8 @@
 //! .env note in CLAUDE.md.
 use anyhow::{Context, Result};
 
+use crate::settings::var;
+
 #[derive(Clone, Debug)]
 pub struct Config {
     /// Where this backend listens. Loopback by default: this is a local
@@ -240,6 +242,33 @@ pub struct Config {
     pub ldap_user_dn: String,
     /// When set, only members of this group may sign in.
     pub ldap_group: Option<String>,
+
+    /// Extra CA(s) to trust for GLPI's HTTPS (GLPI_CA_FILE), PEM. The HTTP
+    /// clients use rustls with webpki's bundled roots, NOT the OS store, so
+    /// a self-signed GLPI is unreachable without this on every OS - adding
+    /// the cert to /etc or the Windows store changes nothing here.
+    ///
+    /// It must be a real CA, or a self-signed cert with CA:FALSE. The cert
+    /// glpi.nix generates today is CA:TRUE AND the server's own cert, which
+    /// webpki rejects as `CaUsedAsEndEntity` (verified 2026-12-09; curl and
+    /// the agents accept it). So this does not yet reach this laptop's
+    /// https://nixos.local - see ~/docs/gl-installer-plan.md, phase 2.
+    pub ca_file: Option<String>,
+
+    /// The history sampler (GLPI_INV_SAMPLER): schema `glpi_inv`, its EVENT,
+    /// `SET GLOBAL event_scheduler=ON`, and the PHP timing task. Off by
+    /// default since 2026-12-09 (installer plan 2.6) - until then it was the
+    /// one write with no flag, which against a production MariaDB is a
+    /// surprise nobody consented to.
+    pub sampler: bool,
+
+    /// PEM CA for MariaDB's certificate (GLPI_DB_CA_FILE). Setting it turns
+    /// TLS on for a TCP GLPI_DB_URL. See glpi::refused::DbLink.
+    pub db_ca_file: Option<String>,
+
+    /// GLPI_INV_DB_INSECURE: accept a non-loopback TCP GLPI_DB_URL without
+    /// TLS. Without it such a URL is refused at startup.
+    pub db_insecure: bool,
 }
 
 /// Whether a flag that permits a write is set, by one rule for all of them.
@@ -252,8 +281,8 @@ pub struct Config {
 /// `GLPI_INV_DB_RESTART=no` did not. Two conventions in one env file is a
 /// trap whichever way each one leans, and for a flag that permits a write
 /// the safe default is to need the word.
-fn enabled(var: &str) -> bool {
-    permits(std::env::var(var).ok().as_deref())
+fn enabled(name: &str) -> bool {
+    permits(var(name).as_deref())
 }
 
 /// The rule itself, split from the lookup so it can be tested without
@@ -268,28 +297,21 @@ fn permits(value: Option<&str>) -> bool {
 impl Config {
     pub fn from_env() -> Result<Self> {
         Ok(Self {
-            bind: std::env::var("GLPI_INV_BIND").unwrap_or_else(|_| "127.0.0.1:3200".into()),
-            glpi_url: std::env::var("GLPI_URL").unwrap_or_else(|_| "http://localhost:8080".into()),
-            client_id: std::env::var("GLPI_CLIENT_ID")
+            bind: var("GLPI_INV_BIND").unwrap_or_else(|| "127.0.0.1:3200".into()),
+            glpi_url: var("GLPI_URL").unwrap_or_else(|| "http://localhost:8080".into()),
+            client_id: var("GLPI_CLIENT_ID")
                 .context("GLPI_CLIENT_ID is not set - create an OAuth client in GLPI first")?,
-            client_secret: std::env::var("GLPI_CLIENT_SECRET")
-                .context("GLPI_CLIENT_SECRET is not set")?,
-            username: std::env::var("GLPI_USERNAME")
+            client_secret: var("GLPI_CLIENT_SECRET").context("GLPI_CLIENT_SECRET is not set")?,
+            username: var("GLPI_USERNAME")
                 .context("GLPI_USERNAME is not set - the API authorises per user")?,
-            password: std::env::var("GLPI_PASSWORD").context("GLPI_PASSWORD is not set")?,
-            db_url: std::env::var("GLPI_DB_URL")
-                .ok()
-                .filter(|s| !s.trim().is_empty()),
+            password: var("GLPI_PASSWORD").context("GLPI_PASSWORD is not set")?,
+            db_url: var("GLPI_DB_URL").filter(|s| !s.trim().is_empty()),
             db_restart: enabled("GLPI_INV_DB_RESTART"),
             test_db_copy: enabled("GLPI_INV_TEST_DB_COPY"),
             service_restart: enabled("GLPI_INV_SERVICE_RESTART"),
-            nginx_tuning: std::env::var("GLPI_INV_NGINX_TUNING")
-                .ok()
-                .filter(|v| !v.trim().is_empty()),
+            nginx_tuning: var("GLPI_INV_NGINX_TUNING").filter(|v| !v.trim().is_empty()),
             nginx_writes: enabled("GLPI_INV_NGINX_WRITES"),
-            php_tuning: std::env::var("GLPI_INV_PHP_TUNING")
-                .ok()
-                .filter(|v| !v.trim().is_empty()),
+            php_tuning: var("GLPI_INV_PHP_TUNING").filter(|v| !v.trim().is_empty()),
             php_writes: enabled("GLPI_INV_PHP_WRITES"),
             php_ini_writes: enabled("GLPI_INV_PHP_INI_WRITES"),
             fpm_writes: enabled("GLPI_INV_FPM_WRITES"),
@@ -297,44 +319,37 @@ impl Config {
             // app's own schema and the page it feeds is useless without it.
             // Clamped at the bottom because a one-second interval would be
             // a load generator rather than a sampler.
-            php_sample_seconds: match std::env::var("GLPI_INV_PHP_SAMPLE_SECONDS") {
-                Ok(v) => match v.trim().parse::<u64>() {
+            php_sample_seconds: match var("GLPI_INV_PHP_SAMPLE_SECONDS") {
+                Some(v) => match v.trim().parse::<u64>() {
                     Ok(0) => None,
                     Ok(n) => Some(n.max(10)),
                     Err(_) => Some(60),
                 },
-                Err(_) => Some(60),
+                None => Some(60),
             },
-            log_dir: std::env::var("GLPI_INV_LOG_DIR")
-                .ok()
-                .filter(|s| !s.trim().is_empty()),
-            init_file: std::env::var("GLPI_INV_INIT_FILE")
-                .ok()
-                .filter(|s| !s.trim().is_empty()),
-            ldap_url: std::env::var("GLPI_INV_LDAP_URL")
-                .ok()
-                .filter(|s| !s.trim().is_empty()),
+            log_dir: var("GLPI_INV_LOG_DIR").filter(|s| !s.trim().is_empty()),
+            init_file: var("GLPI_INV_INIT_FILE").filter(|s| !s.trim().is_empty()),
+            ldap_url: var("GLPI_INV_LDAP_URL").filter(|s| !s.trim().is_empty()),
             // The layout of /etc/nixos/openldap.nix's tree.
-            ldap_user_dn: std::env::var("GLPI_INV_LDAP_USER_DN")
-                .ok()
+            ldap_user_dn: var("GLPI_INV_LDAP_USER_DN")
                 .filter(|s| s.contains("{}"))
                 .unwrap_or_else(|| "uid={},ou=people,dc=example,dc=local".into()),
-            ldap_group: std::env::var("GLPI_INV_LDAP_GROUP")
-                .ok()
-                .filter(|s| !s.trim().is_empty()),
+            ldap_group: var("GLPI_INV_LDAP_GROUP").filter(|s| !s.trim().is_empty()),
             report_writes: enabled("GLPI_INV_REPORT_WRITES"),
             sql_report_writes: enabled("GLPI_INV_SQL_REPORT_WRITES"),
             rule_runner_writes: enabled("GLPI_INV_RULE_RUNNER_WRITES"),
             swcat_settings_writes: enabled("GLPI_INV_SWCAT_SETTINGS_WRITES"),
-            stale_agent_state: std::env::var("GLPI_INV_RULE_STALE_AGENT_STATE")
-                .ok()
+            stale_agent_state: var("GLPI_INV_RULE_STALE_AGENT_STATE")
                 .and_then(|v| v.trim().parse().ok())
                 .filter(|id: &i64| *id > 0),
-            stale_agent_days: std::env::var("GLPI_INV_RULE_STALE_AGENT_DAYS")
-                .ok()
+            stale_agent_days: var("GLPI_INV_RULE_STALE_AGENT_DAYS")
                 .and_then(|v| v.trim().parse().ok())
                 .filter(|d: &i64| *d > 0)
                 .unwrap_or(7),
+            ca_file: var("GLPI_CA_FILE").filter(|s| !s.trim().is_empty()),
+            sampler: enabled("GLPI_INV_SAMPLER"),
+            db_ca_file: var("GLPI_DB_CA_FILE").filter(|s| !s.trim().is_empty()),
+            db_insecure: enabled("GLPI_INV_DB_INSECURE"),
             innodb_writes: enabled("GLPI_INV_INNODB_WRITES"),
             variable_writes: enabled("GLPI_INV_VARIABLE_WRITES"),
         })

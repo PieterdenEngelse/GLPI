@@ -1,0 +1,83 @@
+# Every file a glpi-inv package installs - the ONE list (installer plan 2.7c).
+#
+# tools/dist-gen renders the nfpm contents (.deb/.rpm/Arch), the WiX file
+# components (.msi) and the file section of install.sh from this, into
+# dist/gen/ (not committed; `just dist-gen` rebuilds it). The NixOS module
+# takes the flake package instead and does not read this.
+#
+# A new installed file is one [[file]] entry here, nothing else.
+#
+# source
+#   a path relative to the repo root, or one of
+#   @bin            the release binary for that OS (nix build .#glpi-inv-static / -windows)
+#   @env-template   `glpi-inv print-env-template --os <that OS>`
+# system   destination for the Linux packages and `install.sh --system`
+# user     destination for `install.sh --user` (~ = the user's home)
+# windows  destination for the MSI: INSTALLFOLDER\... = %ProgramFiles%\glpi-inv,
+#          DATAFOLDER\... = %ProgramData%\glpi-inv, MENUFOLDER\... = Start menu\glpi-inv
+# windows_service  register this file as that Windows service (MSI only)
+# mode     octal, Linux only
+# group    Linux system install only; owner is always root
+# config   true = the admin's file: installed only if absent, never replaced
+#          on upgrade, kept on uninstall (purge removes it)
+#
+# Leave a destination out and the file is not installed there.
+
+[[file]]
+id = "binary"
+source = "@bin"
+system = "/usr/bin/glpi-inv"
+user = "~/.local/lib/glpi-inv/glpi-inv"
+windows = "INSTALLFOLDER\\glpi-inv.exe"
+windows_service = "glpi-inv"
+mode = "0755"
+
+[[file]]
+id = "env"
+source = "@env-template"
+system = "/etc/glpi-inv/env"
+user = "~/.config/glpi-inv/env"
+# No `windows`: on Windows `secure-config` creates it when absent - an MSI
+# that owned it could replace an edited one on upgrade (backend/src/winsvc.rs).
+# Group-readable so the service user can read it; never world-readable -
+# the binary refuses to start if it is (settings.rs).
+mode = "0640"
+group = "glpi-inv"
+config = true
+
+[[file]]
+id = "unit-system"
+source = "dist/linux/glpi-inv.service"
+system = "/usr/lib/systemd/system/glpi-inv.service"
+mode = "0644"
+
+[[file]]
+id = "unit-user"
+source = "dist/linux/glpi-inv.user.service"
+user = "~/.config/systemd/user/glpi-inv.service"
+mode = "0644"
+
+[[file]]
+id = "sysusers"
+source = "dist/linux/glpi-inv.sysusers"
+system = "/usr/lib/sysusers.d/glpi-inv.conf"
+mode = "0644"
+
+[[file]]
+id = "readme"
+source = "README.md"
+system = "/usr/share/doc/glpi-inv/README.md"
+user = "~/.local/share/doc/glpi-inv/README.md"
+windows = "INSTALLFOLDER\\README.md"
+mode = "0644"
+
+[[file]]
+id = "menu-link"
+source = "dist/windows/glpi-inv dashboard.url"
+windows = "MENUFOLDER\\glpi-inv dashboard.url"
+
+# Not shipped, deliberately: scripts/db-restart.sh and scripts/db-copy-test.sh.
+# They restart system units through pkexec, which the system unit's
+# NoNewPrivileges blocks, and they are written for this laptop's NixOS layout.
+# Their routes answer "not available" or "script not found" on a package
+# install, and their flags are off by default.

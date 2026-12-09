@@ -28,6 +28,37 @@
 use anyhow::{bail, Context, Result};
 use serde::Deserialize;
 
+/// Extra roots from GLPI_CA_FILE, loaded once at startup by `trust_ca_file`.
+static GLPI_CA: std::sync::OnceLock<Vec<reqwest::Certificate>> = std::sync::OnceLock::new();
+
+/// Load GLPI_CA_FILE. A file that is configured and unreadable stops startup:
+/// carrying on would fail every GLPI request with a certificate error that
+/// says nothing about the file.
+pub fn trust_ca_file(path: &str) -> anyhow::Result<usize> {
+    use anyhow::Context;
+    let pem = std::fs::read(path).with_context(|| format!("reading GLPI_CA_FILE {path}"))?;
+    let certs = reqwest::Certificate::from_pem_bundle(&pem)
+        .with_context(|| format!("GLPI_CA_FILE {path} is not PEM"))?;
+    anyhow::ensure!(
+        !certs.is_empty(),
+        "GLPI_CA_FILE {path} holds no certificate"
+    );
+    let n = certs.len();
+    let _ = GLPI_CA.set(certs);
+    Ok(n)
+}
+
+/// Every HTTP client that talks to GLPI starts here, so GLPI_CA_FILE reaches
+/// all of them. rustls with webpki's roots: the OS trust store is not read,
+/// on any OS.
+pub fn http() -> reqwest::ClientBuilder {
+    let mut b = reqwest::Client::builder();
+    for c in GLPI_CA.get().into_iter().flatten() {
+        b = b.add_root_certificate(c.clone());
+    }
+    b
+}
+
 pub mod account;
 pub mod agents;
 pub mod computers;
@@ -42,6 +73,7 @@ pub mod innodb_help;
 pub mod inventory;
 pub mod legacy;
 pub mod logout;
+pub mod migrate;
 pub mod nginx;
 pub mod nginx_proxy;
 pub mod nginx_tuning;
@@ -101,7 +133,7 @@ impl Client {
         db: Option<refused::Db>,
     ) -> Self {
         Self {
-            http: reqwest::Client::new(),
+            http: http().build().expect("building the GLPI HTTP client"),
             base: glpi_url.trim_end_matches('/').to_string(),
             client_id,
             client_secret,

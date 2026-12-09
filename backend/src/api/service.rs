@@ -3,6 +3,9 @@
 use super::*;
 
 pub(super) async fn service_status(State(state): State<Arc<AppState>>) -> axum::response::Response {
+    if let Err(u) = state.platform.require(Capability::SystemdUser) {
+        return u.into_response();
+    }
     match crate::service::status(state.service_restart).await {
         Ok(s) => Json(s).into_response(),
         Err(e) => (
@@ -19,6 +22,9 @@ pub(super) async fn service_status(State(state): State<Arc<AppState>>) -> axum::
 pub(super) async fn service_restart(
     State(state): State<Arc<AppState>>,
 ) -> axum::response::Response {
+    if let Err(u) = state.platform.require(Capability::SystemdUser) {
+        return u.into_response();
+    }
     if !state.service_restart {
         return (
             StatusCode::FORBIDDEN,
@@ -42,7 +48,13 @@ pub(super) struct JournalQuery {
     after: Option<String>,
 }
 
-pub(super) async fn service_journal(Query(q): Query<JournalQuery>) -> axum::response::Response {
+pub(super) async fn service_journal(
+    State(state): State<Arc<AppState>>,
+    Query(q): Query<JournalQuery>,
+) -> axum::response::Response {
+    if let Err(u) = state.platform.require(Capability::SystemdUser) {
+        return u.into_response();
+    }
     match crate::service::journal(q.after.as_deref()).await {
         Ok(j) => Json(j).into_response(),
         Err(e) => (

@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The glpi-inv MSI (installer plan 4.5). Built on Linux with msitools' wixl
+  by `just dist-windows`, together with dist/gen/wix-files.wxs - the files,
+  generated from dist/files.toml, including the service registration.
+  This file holds only what is not a file: identity, directories, and the
+  one custom action.
+
+  UpgradeCode is fixed forever (plan 2.7d): it is what makes a new version
+  replace an old one instead of installing beside it.
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="glpi-inv" Language="1033" Version="$(var.Version)"
+           Manufacturer="glpi-inv" UpgradeCode="6A8914A4-A58C-4020-A76B-C4CD7B476B61">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine"
+             Description="glpi-inv - which GLPI inventory agents stopped reporting" />
+    <MajorUpgrade DowngradeErrorMessage="A newer glpi-inv is already installed." />
+    <Media Id="1" Cabinet="glpi_inv.cab" EmbedCab="yes" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLFOLDER" Name="glpi-inv" />
+      </Directory>
+      <Directory Id="CommonAppDataFolder">
+        <Directory Id="DATAFOLDER" Name="glpi-inv" />
+      </Directory>
+      <Directory Id="ProgramMenuFolder">
+        <Directory Id="MENUFOLDER" Name="glpi-inv" />
+      </Directory>
+    </Directory>
+
+    <!-- %ProgramData%'s default ACL lets every user read below it, and the
+         env file holds credentials: `glpi-inv.exe secure-config` restricts
+         it (backend/src/winsvc.rs). After the files, as SYSTEM. -->
+    <CustomAction Id="SecureConfig" FileKey="f_binary" ExeCommand="secure-config"
+                  Execute="deferred" Impersonate="no" Return="check" />
+    <InstallExecuteSequence>
+      <Custom Action="SecureConfig" After="InstallFiles">NOT REMOVE</Custom>
+    </InstallExecuteSequence>
+
+    <Feature Id="Main" Level="1">
+      <ComponentGroupRef Id="GlpiInvFiles" />
+    </Feature>
+  </Product>
+</Wix>

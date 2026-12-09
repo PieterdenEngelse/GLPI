@@ -471,6 +471,9 @@ pub(super) fn HistoryLink() -> Element {
                     // goes - the page it lands on explains why there is
                     // nothing there, which is more use than a link that
                     // disappears.
+                    Some(Ok(r)) if r.sampler_off() => rsx! {
+                        span { class: "text-sm text-base-content/60", "sampler off" }
+                    },
                     Some(Ok(_)) => rsx! {
                         span { class: "text-sm text-base-content/60", "not sampling yet" }
                     },
@@ -556,6 +559,9 @@ pub(super) fn PhpLinkSummary() -> Element {
                     }
                 }
             }
+            Some(Ok(r)) if r.sampler_off() => rsx! {
+                span { class: "text-sm text-base-content/60", "sampler off" }
+            },
             Some(Ok(_)) => rsx! {
                 span { class: "text-sm text-base-content/60", "not sampling yet" }
             },

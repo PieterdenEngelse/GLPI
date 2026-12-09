@@ -17,6 +17,18 @@ use dioxus::prelude::*;
 /// wording cannot be allowed to drift between pages.
 #[component]
 pub fn FetchError(error: ApiError) -> Element {
+    // Not an error at all: the backend is fine and says this host cannot do
+    // it. Info, not red, and no "backend" framing - nothing is broken.
+    if error.is_unavailable() {
+        return rsx! {
+            div { class: "alert alert-info",
+                div {
+                    div { class: "font-semibold", "Not available on this host." }
+                    p { class: "mt-1 text-sm", "{error}" }
+                }
+            }
+        };
+    }
     let skew = error.is_skew();
     // Three outcomes, three sentences. An upstream refusal is neither a
     // skew nor a dead backend: it answered, on purpose, and said why - so

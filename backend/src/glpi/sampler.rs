@@ -16,14 +16,12 @@
 //! will not show. A history table inside `glpi` would have broken that rule
 //! for a dashboard's convenience.
 //!
-//! WHY IT IS NOT BEHIND A FLAG, when every other write in this app is. The
-//! flags - `GLPI_INV_INNODB_WRITES`, `GLPI_INV_VARIABLE_WRITES`,
-//! `GLPI_INV_DB_RESTART` - all gate changes to something SOMEONE ELSE owns:
-//! the server's running configuration, its startup file, its lifecycle. A
-//! flag is right there because the blast radius is the whole install. This
-//! creates one schema that belongs to this app and writes rows to it. Gating
-//! it would also defeat the purpose: a flag off by default leaves a fresh
-//! install with no sampler, which is the exact thing being fixed.
+//! BEHIND A FLAG SINCE 2026-12-09: `GLPI_INV_SAMPLER`, off by default.
+//! Until then it was the one write without one, on the reasoning that it
+//! touches only this app's schema. That holds for one laptop and not for an
+//! installer pointed at someone else's MariaDB (installer plan 2.6;
+//! docs/claude/writes.md). The tables are versioned migrations
+//! (`glpi::migrate`); the EVENT and the scheduler stay here.
 //!
 //! WHY IT NEVER FAILS STARTUP. The account may not hold CREATE, or the
 //! server may be one this app only reads. Either way the other six pages
@@ -52,62 +50,45 @@ impl Db {
     /// without a migration. Replacing the event loses nothing - it holds no
     /// state, only a schedule.
     pub async fn ensure_sampler(&self) -> Result<()> {
+        // The tables are migrations since 2026-12-09 (glpi::migrate);
+        // migration 1 is the DDL this function used to run inline.
+        let m = self.migrate().await?;
+        if !m.applied.is_empty() {
+            tracing::info!(
+                "glpi_inv schema migrated {} -> {} (applied {:?})",
+                m.before,
+                m.after,
+                m.applied
+            );
+        }
+
         let mut conn = self
             .pool
             .get_conn()
             .await
             .context("connecting to MariaDB")?;
 
-        format!(
-            "CREATE DATABASE IF NOT EXISTS {SCHEMA} \
-             CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
-        )
-        .ignore(&mut conn)
-        .await
-        .with_context(|| format!("creating the {SCHEMA} schema"))?;
-
-        // Narrow rather than a column per counter, so adding one is a change
-        // to SAMPLED_COUNTERS and never a migration. The key is
-        // (name, taken_at) and not the reverse because every read is one
-        // series over a window, which that order makes a range scan.
-        format!(
-            "CREATE TABLE IF NOT EXISTS {SCHEMA}.status_samples ( \
-               name      VARCHAR(64)  NOT NULL, \
-               taken_at  TIMESTAMP(0) NOT NULL DEFAULT CURRENT_TIMESTAMP, \
-               value     BIGINT       NOT NULL, \
-               PRIMARY KEY (name, taken_at) \
-             ) ENGINE=InnoDB"
-        )
-        .ignore(&mut conn)
-        .await
-        .context("creating the status_samples table")?;
-
-        // PHP's timings, which no EVENT can collect: the database cannot
-        // make an HTTP request, so this table is filled by a task in this
-        // process instead. Same schema, same pruning, different writer -
-        // and that asymmetry is the whole reason the two are separate
-        // tables rather than one with a "kind" column.
-        format!(
-            "CREATE TABLE IF NOT EXISTS {SCHEMA}.php_samples ( \
-               name      VARCHAR(32)  NOT NULL, \
-               taken_at  TIMESTAMP(0) NOT NULL DEFAULT CURRENT_TIMESTAMP, \
-               ms        DOUBLE       NOT NULL, \
-               ok        TINYINT(1)   NOT NULL, \
-               PRIMARY KEY (name, taken_at) \
-             ) ENGINE=InnoDB"
-        )
-        .ignore(&mut conn)
-        .await
-        .context("creating the php_samples table")?;
-
         // An event that exists but is never run is the failure mode this
-        // line prevents, and it is easy to miss: event_scheduler defaults to
-        // OFF, so a correctly defined event simply never fires and the table
-        // stays empty with nothing reporting an error.
-        "SET GLOBAL event_scheduler = ON"
-            .ignore(&mut conn)
+        // prevents, and it is easy to miss: event_scheduler defaults to OFF,
+        // so a correctly defined event simply never fires and the table stays
+        // empty with nothing reporting an error.
+        //
+        // Read first, set only when off: a server whose config already says
+        // event_scheduler=ON needs no SET GLOBAL, and so its account needs no
+        // privilege to change global settings (print-db-sql says so).
+        let current: Option<String> = "SELECT @@GLOBAL.event_scheduler"
+            .first(&mut conn)
             .await
-            .context("turning the event scheduler on")?;
+            .context("reading event_scheduler")?;
+        if !current
+            .as_deref()
+            .is_some_and(|v| v.eq_ignore_ascii_case("ON"))
+        {
+            "SET GLOBAL event_scheduler = ON"
+                .ignore(&mut conn)
+                .await
+                .context("turning the event scheduler on")?;
+        }
 
         event_sql()
             .ignore(&mut conn)

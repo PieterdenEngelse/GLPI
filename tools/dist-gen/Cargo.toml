@@ -1,0 +1,16 @@
+[package]
+name = "dist-gen"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "Render the installers' file lists from dist/files.toml"
+
+# Its OWN workspace and Cargo.lock, deliberately outside the product's.
+# The flake vendors the product's Cargo.lock and hashes it; a packaging
+# tool's dependencies moving that hash would rebuild the release for a
+# change that ships nothing. Run through `just dist-gen`.
+[workspace]
+
+[dependencies]
+toml_edit = "0.25"

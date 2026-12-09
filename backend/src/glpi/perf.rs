@@ -182,7 +182,7 @@ async fn time_http(
 
 /// Time GLPI's own endpoints, and a query of the kind its pages run.
 pub async fn measure(glpi_url: &str, db: Option<&super::refused::Db>) -> Result<PerfReport> {
-    let client = reqwest::Client::builder()
+    let client = super::http()
         .timeout(Duration::from_secs(10))
         // Fresh connections, because that is what a browser arriving at GLPI
         // does; a pooled one would report a number no page ever sees.

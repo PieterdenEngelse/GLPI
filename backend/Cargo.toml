@@ -13,6 +13,14 @@ path = "src/main.rs"
 name = "glpi_inv_backend"
 path = "src/lib.rs"
 
+[features]
+# Installer plan 2.1: the web bundle compiled into the binary, so a release
+# is one file and page and backend are swapped by the same rename. Needs
+# GLPI_INV_UI_DIR at COMPILE time, naming a built bundle (the directory with
+# index.html). Off by default: `just build`, `just deploy` and the dev loop
+# are unchanged. GLPI_INV_STATIC_DIR still overrides it at run time.
+embed-ui = ["dep:rust-embed"]
+
 [dependencies]
 # axum, not actix-web. RERAG uses actix; this matches the GLPI engine and
 # nixdash so there is one HTTP idiom across these services.
@@ -24,8 +32,11 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 anyhow = { workspace = true }
 # GLPI's database, for the two tables neither API exposes. default-features
-# off: the TLS stacks are meaningless over a unix socket and pull in C code.
-mysql_async = { version = "0.34", default-features = false, features = ["minimal"] }
+# off: native-tls pulls in OpenSSL. rustls-tls since 2026-12-09 (installer
+# plan 2.3a): a TCP GLPI_DB_URL to another host - Windows has no socket -
+# must not send its password in clear. It reuses the rustls + ring reqwest
+# already brings, so no C beyond ring.
+mysql_async = { version = "0.37", default-features = false, features = ["minimal", "rustls-tls", "ring", "tls12"] }
 tower = { version = "0.5", features = ["util"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
@@ -37,6 +48,17 @@ regex = "1"
 # on this box. No TLS features: slapd listens on loopback only, and the TLS
 # stacks would pull in C code (native-tls) or a second rustls.
 ldap3 = { version = "0.12.1", default-features = false }
+
+# Only with embed-ui. debug-embed so a debug build embeds too, rather than
+# reading the compile-time path at run time - a debug binary moved elsewhere
+# would otherwise serve nothing.
+rust-embed = { version = "8", optional = true, features = ["interpolate-folder-path", "mime-guess", "debug-embed"] }
+
+# The Windows service (src/winsvc.rs): SCM registration and control, and
+# daily log files - a service has no console and Windows has no journal.
+[target.'cfg(windows)'.dependencies]
+windows-service = "0.8"
+tracing-appender = "0.2"
 
 [dev-dependencies]
 http-body-util = "0.1"

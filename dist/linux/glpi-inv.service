@@ -1,0 +1,43 @@
+# glpi-inv as a SYSTEM service, for the Linux packages (installer plan 2.3).
+# Installed to /usr/lib/systemd/system/. The package does not enable or start
+# it: it refuses to start without credentials. After editing /etc/glpi-inv/env:
+#   glpi-inv check-config --config /etc/glpi-inv/env
+#   systemctl enable --now glpi-inv
+#
+# The binary reads /etc/glpi-inv/env itself (it is the first place it looks),
+# so there is no EnvironmentFile= here: one reader, one set of parsing rules.
+#
+# This laptop does NOT use this file: it runs the user unit in systemd/.
+[Unit]
+Description=glpi-inv - which GLPI inventory agents stopped reporting
+Documentation=https://github.com/PieterdenEngelse/GLPI
+After=network-online.target mariadb.service mysql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=glpi-inv
+Group=glpi-inv
+ExecStart=/usr/bin/glpi-inv --config /etc/glpi-inv/env
+Restart=on-failure
+RestartSec=5s
+
+# Hardening the user unit cannot have. NoNewPrivileges also means the
+# polkit-based db-restart and db-copy scripts cannot work here; those pages
+# say so (platform.rs: no user manager under a system service).
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+StateDirectory=glpi-inv
+LogsDirectory=glpi-inv
+
+[Install]
+WantedBy=multi-user.target

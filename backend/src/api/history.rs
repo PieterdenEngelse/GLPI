@@ -19,6 +19,7 @@ pub(super) async fn php_history(
 
     let Some(db) = state.db.as_ref() else {
         return Ok(Json(StatusHistoryReport {
+            sampler_enabled: state.sampler,
             configured: false,
             sampling: false,
             window: window.to_string(),
@@ -26,11 +27,24 @@ pub(super) async fn php_history(
             history: None,
         }));
     };
+    // Sampler off: the tables may still hold old samples, but showing them
+    // under a live heading would claim recording that is not happening.
+    if !state.sampler {
+        return Ok(Json(StatusHistoryReport {
+            sampler_enabled: false,
+            configured: true,
+            window: window.to_string(),
+            kept_days: crate::glpi::sampler::KEEP_DAYS,
+            sampling: false,
+            history: None,
+        }));
+    }
 
     let history = match db.php_history(hours, HISTORY_BUCKETS).await {
         Ok(h) => h,
         Err(_) => {
             return Ok(Json(StatusHistoryReport {
+                sampler_enabled: state.sampler,
                 configured: true,
                 sampling: false,
                 window: window.to_string(),
@@ -41,6 +55,7 @@ pub(super) async fn php_history(
     };
 
     Ok(Json(StatusHistoryReport {
+        sampler_enabled: state.sampler,
         configured: true,
         // The table can exist with nothing in it - sampling switched off
         // after it had run once. An empty series list is that case, and
@@ -164,6 +179,9 @@ pub(super) struct StatusHistoryReport {
     /// event scheduler off. Distinct from a window with no samples in it,
     /// which is what a server that has been down looks like.
     sampling: bool,
+    /// GLPI_INV_SAMPLER. False: nothing is recorded by choice, and the page
+    /// names the setting instead of suggesting anything is broken.
+    sampler_enabled: bool,
     history: Option<crate::glpi::refused::StatusHistory>,
 }
 
@@ -182,6 +200,7 @@ pub(super) async fn status_history(
 
     let Some(db) = state.db.as_ref() else {
         return Ok(Json(StatusHistoryReport {
+            sampler_enabled: state.sampler,
             configured: false,
             window: window.to_string(),
             kept_days,
@@ -189,6 +208,18 @@ pub(super) async fn status_history(
             history: None,
         }));
     };
+    // Sampler off: the tables may still hold old samples, but showing them
+    // under a live heading would claim recording that is not happening.
+    if !state.sampler {
+        return Ok(Json(StatusHistoryReport {
+            sampler_enabled: false,
+            configured: true,
+            window: window.to_string(),
+            kept_days: crate::glpi::sampler::KEEP_DAYS,
+            sampling: false,
+            history: None,
+        }));
+    }
 
     let history = match db.status_history(hours, HISTORY_BUCKETS).await {
         Ok(h) => h,
@@ -197,6 +228,7 @@ pub(super) async fn status_history(
         // that reads as the database being broken.
         Err(_) => {
             return Ok(Json(StatusHistoryReport {
+                sampler_enabled: state.sampler,
                 configured: true,
                 window: window.to_string(),
                 kept_days,
@@ -207,6 +239,7 @@ pub(super) async fn status_history(
     };
 
     Ok(Json(StatusHistoryReport {
+        sampler_enabled: state.sampler,
         configured: true,
         window: window.to_string(),
         kept_days,

@@ -1,0 +1,4 @@
+# The OS user the system service runs as (installer plan 2.3, 2.7d).
+# Installed to /usr/lib/sysusers.d/glpi-inv.conf; the package's postinst
+# runs systemd-sysusers. No login shell, no home.
+u glpi-inv - "glpi-inv service" /var/lib/glpi-inv /usr/sbin/nologin
