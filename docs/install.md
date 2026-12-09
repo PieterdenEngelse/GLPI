@@ -3,7 +3,8 @@
 glpi-inv is one program with its web page built in. Every install does the
 same four things, whatever the platform:
 
-1. **Install** the package. It installs the service **stopped**.
+1. **Install** the package. It installs the service **stopped** (on NixOS
+   the module starts it, and it waits for the env file - see below).
 2. **Fill in the env file** - the GLPI address and an API client. Every
    setting is listed and explained in the file itself
    (`glpi-inv print-env-template` prints it again).
@@ -87,21 +88,69 @@ installed and keeps the env file.
 
 ## NixOS
 
+glpi-inv is a flake input plus a NixOS module. In `/etc/nixos/flake.nix`,
+add the input and put the module in the list of modules - this is the
+complete minimal shape; with an existing flake, add the two marked lines:
+
 ```nix
-# flake input - the modules are on the `installers` branch until it is merged:
-#   glpi-inv.url = "github:PieterdenEngelse/GLPI/installers";
-imports = [ glpi-inv.nixosModules.default ];
+{
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+    # added - the module is on the `installers` branch until it is merged:
+    glpi-inv.url = "github:PieterdenEngelse/GLPI/installers";
+  };
+
+  outputs = { nixpkgs, glpi-inv, ... }: {
+    nixosConfigurations.your-hostname = nixpkgs.lib.nixosSystem {
+      system = "x86_64-linux";
+      modules = [
+        ./configuration.nix
+        glpi-inv.nixosModules.default      # added: brings services.glpi-inv
+      ];
+    };
+  };
+}
+```
+
+(If your flake passes its inputs to modules with `specialArgs = { inherit
+inputs; };`, you can instead write `imports = [
+inputs.glpi-inv.nixosModules.default ];` in any module. Writing
+`glpi-inv.nixosModules.default` in a module without either fails with
+"undefined variable 'glpi-inv'".)
+
+Then in `configuration.nix`:
+
+```nix
 services.glpi-inv = {
   enable = true;
   settings.GLPI_URL = "http://localhost:8080";   # non-secret settings only
 };
 ```
 
-Credentials go in `/etc/glpi-inv/env` (mode 0640, group `glpi-inv`), never
-in `settings` - those are copied into the world-readable Nix store, and the
-module refuses credential keys there. `sudo -u glpi-inv glpi-inv
-check-config` checks exactly what the service runs. For a per-user service
-use `homeManagerModules.default`.
+and `sudo nixos-rebuild switch`. The first rebuild **compiles glpi-inv from
+source** (Rust and the web UI; several minutes) - there is
+no binary cache for it yet.
+
+The module starts the service right away. Until the env file exists it
+fails and retries every 5 seconds, logging `config file /etc/glpi-inv/env
+does not exist` - expected at this point. Create the file (the module has
+made `/etc/glpi-inv` already):
+
+```sh
+glpi-inv print-env-template | sudo tee /etc/glpi-inv/env >/dev/null
+sudo chmod 0640 /etc/glpi-inv/env && sudo chgrp glpi-inv /etc/glpi-inv/env
+sudoedit /etc/glpi-inv/env           # fill in the four GLPI_* credential lines
+sudo -u glpi-inv glpi-inv check-config
+```
+
+The service starts by itself within a few seconds of the file being there;
+open <http://127.0.0.1:3200/>. `check-config` run like this checks exactly
+what the service runs, `settings` included.
+
+Credentials go in that file, never in `settings`: settings are copied into
+the world-readable Nix store, and the module refuses credential keys there.
+For a per-user service instead, use `homeManagerModules.default` (Home
+Manager).
 
 ## Windows
 
