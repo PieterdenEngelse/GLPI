@@ -242,6 +242,8 @@ lists every setting), run `glpi-inv check-config`, then start the service.
 | any Linux | tarball + `install.sh --system` or `--user` | `just dist-linux` |
 | Windows | `.msi` (a Windows service, manual start), or the zip + `glpi-inv install-service` | `just dist-windows` |
 
+How to install, per platform: [docs/install.md](docs/install.md).
+
 **Windows status: built and tested under Wine, not yet on Windows itself.**
 [docs/windows-checklist.md](docs/windows-checklist.md) is the test to run
 there. The MSI is unsigned, so SmartScreen will warn.

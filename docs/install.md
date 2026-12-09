@@ -1,0 +1,132 @@
+# Installing glpi-inv
+
+glpi-inv is one program with its web page built in. Every install does the
+same four things, whatever the platform:
+
+1. **Install** the package. It installs the service **stopped**.
+2. **Fill in the env file** - the GLPI address and an API client. Every
+   setting is listed and explained in the file itself
+   (`glpi-inv print-env-template` prints it again).
+3. **Check it:** `glpi-inv check-config` - one line per check, `FAIL` lines
+   say what to fix.
+4. **Start it**, then open <http://127.0.0.1:3200/> on the same machine.
+
+It listens on 127.0.0.1 only. Do not open it to the network without TLS in
+front: the login cookie is not `Secure`.
+
+| platform | env file | service |
+|---|---|---|
+| Linux (packages, `install.sh --system`) | `/etc/glpi-inv/env` | `systemctl … glpi-inv` |
+| Linux (`install.sh --user`) | `~/.config/glpi-inv/env` | `systemctl --user … glpi-inv` |
+| NixOS | `/etc/glpi-inv/env` (module) | `services.glpi-inv` |
+| Windows | `C:\ProgramData\glpi-inv\env` | `sc.exe … glpi-inv` |
+
+The env file holds credentials. On Linux glpi-inv refuses to start if it is
+readable by every user; on Windows the installer restricts the folder to
+administrators and the service.
+
+## GLPI's side, once
+
+glpi-inv reads GLPI through its API: in GLPI, enable the API, create an
+OAuth client, and give glpi-inv a GLPI user with a read-only profile.
+[oauth-setup.md](oauth-setup.md) has the steps.
+
+Optionally, glpi-inv reads GLPI's MariaDB directly for what the API does not
+show (refused inventory submissions, history). Create its own account with
+the SQL from `glpi-inv print-db-sql` - review it, set the password, run it
+as a MariaDB admin; glpi-inv never runs it itself.
+
+## Debian, Ubuntu
+
+```sh
+sudo apt install ./glpi-inv_0.1.0-1_amd64.deb
+sudoedit /etc/glpi-inv/env
+sudo -u glpi-inv glpi-inv check-config --config /etc/glpi-inv/env
+sudo systemctl enable --now glpi-inv
+```
+
+Remove: `sudo apt remove glpi-inv` keeps `/etc/glpi-inv`; `apt purge` deletes it.
+
+## Fedora, openSUSE
+
+```sh
+sudo rpm -i glpi-inv-0.1.0-1.x86_64.rpm        # Fedora 45: add --nosignature (see below)
+sudoedit /etc/glpi-inv/env
+sudo -u glpi-inv glpi-inv check-config --config /etc/glpi-inv/env
+sudo systemctl enable --now glpi-inv
+```
+
+The `.rpm` is **not signed yet**. Fedora 45 refuses unsigned packages unless
+told `--nosignature`; openSUSE warns and installs. Signed packages are
+planned.
+
+Remove: `sudo rpm -e glpi-inv` - an edited env file is kept as
+`/etc/glpi-inv/env.rpmsave`.
+
+## Arch
+
+```sh
+sudo pacman -U glpi-inv-0.1.0-1-x86_64.pkg.tar.zst
+```
+
+or build it yourself from the release tarball with the `PKGBUILD`
+(`makepkg -si` in a directory with the PKGBUILD, `glpi-inv.install` and the
+tarball). Then the same three steps as Debian.
+
+## Any other Linux: the tarball
+
+```sh
+tar xzf glpi-inv-0.1.0-x86_64-linux.tar.gz
+cd glpi-inv-0.1.0-x86_64-linux
+sudo ./install.sh --system         # or, without root: ./install.sh --user
+```
+
+It prints the next steps. Running it again with a newer tarball upgrades;
+`--uninstall` (with the same `--system`/`--user`) removes exactly what it
+installed and keeps the env file.
+
+## NixOS
+
+```nix
+# flake input - the modules are on the `installers` branch until it is merged:
+#   glpi-inv.url = "github:PieterdenEngelse/GLPI/installers";
+imports = [ glpi-inv.nixosModules.default ];
+services.glpi-inv = {
+  enable = true;
+  settings.GLPI_URL = "http://localhost:8080";   # non-secret settings only
+};
+```
+
+Credentials go in `/etc/glpi-inv/env` (mode 0640, group `glpi-inv`), never
+in `settings` - those are copied into the world-readable Nix store, and the
+module refuses credential keys there. `sudo -u glpi-inv glpi-inv
+check-config` checks exactly what the service runs. For a per-user service
+use `homeManagerModules.default`.
+
+## Windows
+
+1. Run `glpi-inv-0.1.0-x64.msi`. It is not signed yet, so SmartScreen
+   warns ("More info" > "Run anyway").
+2. Edit `C:\ProgramData\glpi-inv\env` as Administrator (Notepad is fine).
+3. `& "C:\Program Files\glpi-inv\glpi-inv.exe" check-config`
+4. `sc.exe start glpi-inv`, then the Start-menu link "glpi-inv dashboard".
+   For start at boot: `sc.exe config glpi-inv start= auto`.
+
+Without the MSI: unzip, then as Administrator `glpi-inv.exe install-service`.
+Logs: `C:\ProgramData\glpi-inv\logs\`. Uninstalling keeps
+`C:\ProgramData\glpi-inv` (your settings and the logs).
+
+**Status:** the Windows build is tested under Wine, not yet on Windows
+itself - [windows-checklist.md](windows-checklist.md) is that test.
+
+## Upgrading
+
+Install the newer package the same way. The env file is never replaced, the
+service restarts if it was running, and Linux upgrades run `check-config`
+and show the result. If the history sampler is on, its database tables are
+migrated at the next start (or by `glpi-inv migrate`).
+
+## Checking downloads
+
+Each release has a `SHA256SUMS` file: `sha256sum -c SHA256SUMS` on Linux,
+`Get-FileHash <file>` on Windows.

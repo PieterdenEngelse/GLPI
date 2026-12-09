@@ -243,8 +243,14 @@ dist-windows version="": dist-gen
 # the real test, on Windows.
 #
 # Smoke-test the MSI and zip under Wine.
-test-windows: dist-windows (dist-windows "0.1.1")
-    nix shell --inputs-from . nixpkgs#wineWow64Packages.stable nixpkgs#unzip --command ./scripts/test-windows.sh
+test-windows:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    v=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+    up=${v%.*}.$(( ${v##*.} + 1 ))   # the upgrade MSI: current patch + 1
+    just dist-windows && just dist-windows "$up"
+    GLPI_INV_PREV=$(ls -1dt dist/releases/*/ 2>/dev/null | head -1) GLPI_INV_UPGRADE_VERSION=$up \
+        nix shell --inputs-from . nixpkgs#wineWow64Packages.stable nixpkgs#unzip --command ./scripts/test-windows.sh
 
 # Install tests in containers with systemd as PID 1 (installer plan 5):
 # package install/upgrade/remove, the tarball's install.sh, and (arch) the
@@ -253,7 +259,7 @@ test-windows: dist-windows (dist-windows "0.1.1")
 #
 # Test the Linux packages in containers: debian ubuntu fedora opensuse arch, or all.
 test-install distro="all": dist-linux (dist-linux "2")
-    ./scripts/test-install.sh {{distro}}
+    GLPI_INV_PREV=$(ls -1dt dist/releases/*/ 2>/dev/null | head -1) ./scripts/test-install.sh {{distro}}
 
 # Clippy for the Windows target: winsvc.rs and every #[cfg(windows)] path,
 # which `gate-rust` (host target) never compiles.
@@ -261,6 +267,35 @@ test-install distro="all": dist-linux (dist-linux "2")
 # Lint the Windows build.
 lint-windows:
     nix develop .#windows --command cargo clippy -p glpi-inv-backend --target x86_64-pc-windows-gnu --target-dir target/win -- -D warnings
+
+# Every release artefact, built from a COMMIT - never the working tree - into
+# dist/releases/<version>-<rev>/ (installer plan, phase 8). A git worktree
+# of `rev` is made, `just dist-linux` and `just dist-windows` run there, and
+# the results are kept with SHA256SUMS and a RELEASE stamp. The working tree
+# may hold anyone's uncommitted work (it did: another session's admin.rs),
+# and a release must contain exactly the commit it names.
+#
+# Kept releases are what the upgrade tests install first (N -> N+1).
+#
+# Build every release artefact from a commit (default HEAD).
+dist rev="HEAD":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    r=$(git rev-parse --short "{{rev}}")
+    v=$(git show "$r:Cargo.toml" | sed -n 's/^version = "\(.*\)"$/\1/p' | head -1)
+    out=$PWD/dist/releases/$v-$r
+    [ ! -e "$out" ] || { echo "$out already exists - remove it to rebuild" >&2; exit 1; }
+    wt=$(mktemp -d)/glpi-inv-$r
+    git worktree add --detach --quiet "$wt" "$r"
+    trap 'git worktree remove --force "$wt"' EXIT
+    echo "building $v from $r in $wt"
+    (cd "$wt" && just dist-linux 1 && just dist-windows)
+    mkdir -p "$out"
+    find "$wt/dist/out" -maxdepth 1 -type f -exec cp {} "$out/" \;
+    rm -f "$out"/*.sha256
+    printf 'version %s\nrev %s\nbuilt %s\n' "$v" "$(git rev-parse "$r")" "$(date -u +%FT%TZ)" > "$out/RELEASE"
+    (cd "$out" && sha256sum glpi-inv* PKGBUILD glpi-inv.install > SHA256SUMS)
+    echo "release $v ($r) in $out:"; ls -1 "$out"
 
 # Everything, launching nothing.
 build-all: build-release build-frontend-release

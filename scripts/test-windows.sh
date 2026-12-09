@@ -9,15 +9,26 @@
 # action, upgrades and uninstalls, and the zip's install-service works. The
 # real check is docs/windows-checklist.md on Windows itself.
 #
-# Needs `just dist-windows` and `just dist-windows 0.1.1` first (the second
-# is the upgrade). Prefix in ~/.cache/glpi-inv-wine, recreated each run.
+# Run through `just test-windows`, which builds the current MSI, an upgrade
+# MSI (current patch + 1), and picks the newest kept release as the first
+# install.
 # Binds 127.0.0.1:3292 - not 3200, this laptop's own glpi-inv.
 set -euo pipefail
 
 repo=$(cd "$(dirname "$0")/.." && pwd)
 out=$repo/dist/out
 v=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$repo/Cargo.toml" | head -1)
-up=0.1.1
+# The upgrade MSI: the current build with a higher ProductVersion (`just
+# test-windows` builds it as current patch + 1).
+up=${GLPI_INV_UPGRADE_VERSION:?set by just test-windows}
+# First install: the previous release's MSI (installer plan 2.7e) if one is
+# kept in dist/releases, else the current build.
+first_msi=$out/glpi-inv-$v-x64.msi first_label=$v
+if [ -n "${GLPI_INV_PREV:-}" ]; then
+    pv=$(awk '/^version /{print $2}' "$GLPI_INV_PREV/RELEASE")
+    first_msi=$GLPI_INV_PREV/glpi-inv-$pv-x64.msi
+    first_label="$pv ($(awk '/^rev /{print substr($2,1,7)}' "$GLPI_INV_PREV/RELEASE"), the previous release)"
+fi
 bind=127.0.0.1:3292
 stub_port=18081
 
@@ -70,8 +81,8 @@ check "--version" sh -c "wine '$repo/dist/stage/windows/glpi-inv.exe' --version 
 check "run-service from a console says what it is for" \
     sh -c "wine '$repo/dist/stage/windows/glpi-inv.exe' run-service 2>&1 | grep -q 'Service Control Manager'"
 
-echo "== MSI $v"
-wine msiexec /i "$out/glpi-inv-$v-x64.msi" /qn /l*v "$WINEPREFIX/install.log" || { tail -30 "$WINEPREFIX/install.log" | tr -d '\r'; fail "msiexec /i"; }
+echo "== MSI $first_label"
+wine msiexec /i "$first_msi" /qn /l*v "$WINEPREFIX/install.log" || { tail -30 "$WINEPREFIX/install.log" | tr -d '\r'; fail "msiexec /i"; }
 pass "msiexec /i, quiet"
 check "exe in Program Files" test -f "$pf/glpi-inv.exe"
 check "env created from the template by secure-config" sh -c "grep -q 'print-env-template' '$pd/env' && grep -q \$'\r' '$pd/env'"
@@ -100,11 +111,12 @@ check "net stop: it stops" sh -c "for i in \$(seq 10); do curl -sf --max-time 1 
 check "it logged a clean stop" sh -c "cat '$pd'/logs/glpi-inv.log* | grep -q 'stopped'"
 sum1=$(sha256sum "$pd/env")
 
-echo "== MSI $up (major upgrade)"
+echo "== MSI $up, the current build (major upgrade)"
 wine msiexec /i "$out/glpi-inv-$up-x64.msi" /qn /l*v "$WINEPREFIX/upgrade.log" || { tail -30 "$WINEPREFIX/upgrade.log" | tr -d '\r'; fail "msiexec upgrade"; }
 pass "msiexec /i of the newer version"
 wine_session_restart
 check "upgrade keeps the env file byte-identical" test "$(sha256sum "$pd/env")" = "$sum1"
+check "upgrade installed the current exe" cmp -s "$pf/glpi-inv.exe" "$repo/dist/stage/windows/glpi-inv.exe"
 check "one product registered, not two" sh -c "[ \$(wine reg query 'HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall' /s 2>/dev/null | tr -d '\r' | grep -c 'DisplayName.*glpi-inv') = 1 ]"
 check "service still registered" sh -c "wine reg query 'HKLM\\System\\CurrentControlSet\\Services\\glpi-inv' >/dev/null 2>&1"
 wine net start glpi-inv >>"$WINEPREFIX/net.log" 2>&1 || true

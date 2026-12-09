@@ -6,6 +6,8 @@
 /dist/gen
 /dist/stage
 /dist/out
+# Kept releases (`just dist`): build output, also attached to GitHub releases.
+/dist/releases
 .direnv/
 # Local credentials for the GLPI OAuth client - NEVER committed.
 .env

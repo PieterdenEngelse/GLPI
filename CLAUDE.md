@@ -77,6 +77,28 @@ build tries to link wasm into a native binary.
   being built; auditing by present usage has been wrong twice.
 - **Verify against the GLPI source or this install, never from memory.**
 
+## Changing the app without breaking the installers
+
+Installers put a binary and a service definition on disk and call the
+binary; they know nothing about settings, schema or features. Keep it that
+way - each kind of change has exactly one place to go:
+
+| change | where it goes | installer work |
+|---|---|---|
+| new page or API route | the code | none |
+| new setting or write flag | one entry in `backend/src/settings.rs` (flags off by default) | none - the env template is generated from it |
+| setting renamed | `renamed_from` on its entry | none |
+| feature that needs systemd, `/proc`, NixOS | a capability in `backend/src/platform.rs` | none |
+| new `glpi_inv` table or column | a new migration in `backend/src/glpi/migrate.rs` | none |
+| new installed file | one `[[file]]` in `dist/files.toml` | none - `just dist-gen` renders every format |
+| new service behaviour (start type, account, hardening) | `dist/linux/*.service`, `nix/`, `backend/src/winsvc.rs` | the installer, genuinely |
+
+Before a release: `just gate-rust`, `just lint-windows`, `just
+check-modules`, `just test-install`, `just test-windows`, then `just dist`
+(builds from a commit into `dist/releases/`). The upgrade tests install the
+newest kept release first, so a release is tested as an upgrade of the last
+one.
+
 ## Where the rest lives
 
 Read the file named before working on its area; each is self-contained.

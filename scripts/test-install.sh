@@ -25,6 +25,21 @@ set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 out=$repo/dist/out
 version=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$repo/Cargo.toml" | head -1)
+
+# The previous release (installer plan 2.7e): a dist/releases/<v>-<rev>
+# directory from `just dist`. Set, every first install comes from it and the
+# upgrade goes to the current build - real older code upgraded to newer.
+# Unset (before the first release), the current build is installed as
+# release 1 and upgraded to its own release 2.
+# What the upgrade must leave installed: the current build's own --version.
+current_version=$("$repo/dist/stage/linux/glpi-inv" --version)
+prev=${GLPI_INV_PREV:-}
+if [ -n "$prev" ]; then
+    prev=$(cd "$prev" && pwd)
+    prev_version=$(awk '/^version /{print $2}' "$prev/RELEASE")
+    prev_rev=$(awk '/^rev /{print substr($2,1,7)}' "$prev/RELEASE")
+    echo "upgrade tests: from release $prev_version ($prev_rev) to the current build"
+fi
 stub_port=18080
 bind=127.0.0.1:3291
 
@@ -95,7 +110,7 @@ boot() {
     # 217/USER "Failed to keep CAP_SYS_ADMIN". Rootless, so "privileged" is
     # still confined to this user's namespace. The unit is tested as shipped.
     pm run -d --name "$c" --privileged --systemd=always --network=host \
-        -v "$out:/pkgs:ro" "$(image_for "$d")" /usr/lib/systemd/systemd >/dev/null
+        -v "$out:/pkgs:ro" ${prev:+-v "$prev:/prev:ro"} "$(image_for "$d")" /usr/lib/systemd/systemd >/dev/null
     for _ in $(seq 60); do
         s=$(x 'systemctl is-system-running 2>/dev/null' || true)
         case "$s" in running | degraded) return 0 ;; esac
@@ -118,14 +133,21 @@ serving() {
 }
 not_serving() { ! curl -sf --max-time 2 "http://$bind/api/health" >/dev/null; }
 
-install_pkg() { # format release
+# install_pkg FORMAT first|upgrade - first: the previous release if there
+# is one, else the current build as release 1; upgrade: the current build
+# as release 2, which is newer than either.
+install_pkg() {
+    local dir=/pkgs v=$version r=1
+    if [ "$2" = upgrade ]; then r=2
+    elif [ -n "$prev" ]; then dir=/prev v=$prev_version
+    fi
     case $1 in
-        deb) x "dpkg -i /pkgs/glpi-inv_${version}-$2_amd64.deb" ;;
+        deb) x "dpkg -i $dir/glpi-inv_${v}-${r}_amd64.deb" ;;
         # --nosignature: Fedora 45's rpm refuses an unsigned package ("does
         # not verify: no signature"), and these are unsigned until a signing
         # key is decided (plan, phase 6 notes). Every other check still runs.
-        rpm) x "rpm -U --nosignature /pkgs/glpi-inv-${version}-$2.x86_64.rpm" ;;
-        arch) x "pacman -U --noconfirm /pkgs/glpi-inv-${version}-$2-x86_64.pkg.tar.zst" ;;
+        rpm) x "rpm -U --nosignature $dir/glpi-inv-${v}-${r}.x86_64.rpm" ;;
+        arch) x "pacman -U --noconfirm $dir/glpi-inv-${v}-${r}-x86_64.pkg.tar.zst" ;;
     esac
 }
 remove_pkg() {
@@ -138,11 +160,11 @@ remove_pkg() {
 
 test_package() {
     local d=$1 f=${FORMAT[$1]}
-    echo "== $d: $f package"
+    echo "== $d: $f package${prev:+ (upgrade from $prev_version $prev_rev)}"
     boot "$d"
 
     [ "$f" = rpm ] && echo "  NOTE installing with --nosignature: the .rpm is unsigned"
-    log=$(install_pkg "$f" 1 2>&1) || { echo "$log"; fail "install"; }
+    log=$(install_pkg "$f" first 2>&1) || { echo "$log"; fail "install"; }
     grep -q 'NOT started' <<<"$log" && pass "install, says it is not started" || { echo "$log"; fail "install message"; }
     check "service user exists" x 'getent passwd glpi-inv'
     check "env file is 640 root:glpi-inv" x '[ "$(stat -c "%a %U %G" /etc/glpi-inv/env)" = "640 root glpi-inv" ]'
@@ -158,8 +180,10 @@ test_package() {
     pid1=$(x 'systemctl show -p MainPID --value glpi-inv')
     sum1=$(x 'sha256sum /etc/glpi-inv/env')
 
-    log=$(install_pkg "$f" 2 2>&1) || { echo "$log"; fail "upgrade"; }
+    log=$(install_pkg "$f" upgrade 2>&1) || { echo "$log"; fail "upgrade"; }
     grep -q 'ok    GLPI API v2.3' <<<"$log" && pass "upgrade runs check-config" || { echo "$log"; fail "upgrade check-config"; }
+    check "upgrade installed the current binary ($current_version)" \
+        x "[ \"\$(glpi-inv --version)\" = '$current_version' ]"
     check "upgrade keeps the env file byte-identical" x "[ \"\$(sha256sum /etc/glpi-inv/env)\" = '$sum1' ]"
     pid2=$(x 'systemctl show -p MainPID --value glpi-inv')
     [ "$pid2" != 0 ] && [ "$pid2" != "$pid1" ] && pass "upgrade restarted the service ($pid1 -> $pid2)" || fail "restart on upgrade ($pid1 -> $pid2)"
@@ -177,19 +201,24 @@ test_package() {
 
 test_tarball() {
     local d=$1 t=glpi-inv-$version-x86_64-linux
-    echo "== $d: tarball + install.sh"
+    local first=/pkgs/$t.tar.gz ft=$t
+    if [ -n "$prev" ]; then ft=glpi-inv-$prev_version-x86_64-linux first=/prev/$ft.tar.gz; fi
+    echo "== $d: tarball + install.sh${prev:+ (upgrade from $prev_version $prev_rev)}"
     boot "$d"
-    x "mkdir -p /tmp/t && tar -C /tmp/t -xzf /pkgs/$t.tar.gz"
+    x "mkdir -p /tmp/first /tmp/t && tar -C /tmp/first -xzf $first && tar -C /tmp/t -xzf /pkgs/$t.tar.gz"
 
-    log=$(x "/tmp/t/$t/install.sh --system" 2>&1) || { echo "$log"; fail "install.sh --system"; }
+    log=$(x "/tmp/first/$ft/install.sh --system" 2>&1) || { echo "$log"; fail "install.sh --system"; }
     check "--system: env 640 root:glpi-inv" x '[ "$(stat -c "%a %U %G" /etc/glpi-inv/env)" = "640 root glpi-inv" ]'
     configure_env /etc/glpi-inv/env
     x 'systemctl enable --now glpi-inv' >/dev/null 2>&1
     check "--system: starts and serves" serving
     sum1=$(x 'sha256sum /etc/glpi-inv/env')
-    log=$(x "/tmp/t/$t/install.sh --system" 2>&1) || { echo "$log"; fail "install.sh rerun"; }
-    check "--system rerun keeps the env file" x "[ \"\$(sha256sum /etc/glpi-inv/env)\" = '$sum1' ]"
-    check "--system rerun still serves" serving
+    log=$(x "/tmp/t/$t/install.sh --system" 2>&1) || { echo "$log"; fail "install.sh upgrade"; }
+    check "--system upgrade (current install.sh) keeps the env file" x "[ \"\$(sha256sum /etc/glpi-inv/env)\" = '$sum1' ]"
+    check "--system upgrade still serves" serving
+    # sha256sum, not cmp: Arch's base image has no diffutils.
+    check "--system upgrade replaced the binary" \
+        x "[ \"\$(sha256sum < /usr/bin/glpi-inv)\" = \"\$(sha256sum < /tmp/t/$t/glpi-inv)\" ]"
     x "/tmp/t/$t/install.sh --system --uninstall" >/dev/null 2>&1 || fail "--uninstall"
     check "--uninstall removes what it put, keeps env" \
         x '! [ -e /usr/bin/glpi-inv ] && ! [ -e /usr/lib/systemd/system/glpi-inv.service ] && ! [ -e /var/lib/glpi-inv/install-manifest ] && [ -e /etc/glpi-inv/env ]'
