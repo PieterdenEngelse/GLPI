@@ -616,6 +616,24 @@ function Step-Database {
     ) -join ' ') $cred.MARIADB_ROOT_PASSWORD -Secret @($g, $i)
     # glpi-inv's own error message would otherwise be its only clue
     Log 'database glpi and users glpi, glpi_inv ready'
+
+    # Time zone tables, for GLPI's timezones feature (enabled in the schema
+    # step). Windows has no zoneinfo for mariadb-tzinfo-to-sql; tz-to-sql.php
+    # writes the same rows from PHP's own time zone database. Once: only
+    # while the tables are empty.
+    $n = Invoke-Sql 'SELECT COUNT(*) FROM mysql.time_zone_name;' $cred.MARIADB_ROOT_PASSWORD
+    if ("$n".Trim() -eq '0') {
+        $sql = Join-Path $Data "tz-$PID.sql"
+        try {
+            # Start-Process, not ">": Windows PowerShell would write UTF-16
+            $p = Start-Process -FilePath (Join-Path $Prog 'php\php.exe') -NoNewWindow -Wait -PassThru -RedirectStandardOutput $sql `
+                -ArgumentList '-c', "`"$(Join-Path $Prog 'php\php.ini')`"", "`"$(Join-Path $Here 'tz-to-sql.php')`""
+            if ($p.ExitCode -ne 0) { throw "tz-to-sql.php exited $($p.ExitCode)" }
+            Invoke-Sql "USE mysql; source $($sql.Replace('\', '/'));" $cred.MARIADB_ROOT_PASSWORD | Out-Null
+        } finally { Remove-Item $sql -ErrorAction SilentlyContinue }
+        $n = Invoke-Sql 'SELECT COUNT(*) FROM mysql.time_zone_name;' $cred.MARIADB_ROOT_PASSWORD
+        Log "time zone tables loaded: $("$n".Trim()) zones"
+    }
 }
 
 # GLPI's tables: install once, update after
@@ -631,6 +649,10 @@ function Step-Schema {
         Log 'GLPI database exists - database:update'
         Glpi @('database:update') | Out-Null
     }
+    # Needs the time zone tables (database step); safe to repeat. Not fatal:
+    # GLPI works without it, only per-user time zones are missing.
+    $out = Glpi @('database:enable_timezones') -OkCodes @(0, 1, 2, 3, 4)
+    if ("$out" -notmatch 'has been enabled') { Log "WARNING: GLPI time zones not enabled - see the lines above" }
 }
 
 # API settings; accounts and the OAuth client, once

@@ -95,6 +95,9 @@ the finding.
 
 ## 7. GLPI server feature (the wizard's checkbox)
 
+Passed on Windows 11, 2026-12-09, with the v0.1.0 MSI (all points below;
+upgrade, repair and Modify run silently with `msiexec /qn`).
+
 Needs internet (about 270 MB) and ports 8080, 3306, 9100-9103 free.
 
 - [ ] Double-click the MSI: the feature page shows "GLPI server" **ticked**,
@@ -109,9 +112,14 @@ Needs internet (about 270 MB) and ports 8080, 3306, 9100-9103 free.
       glpi-inv user and GLPI_DB_URL filled in; `glpi-inv.exe check-config`
       passes the GLPI lines; after `sc.exe start glpi-inv` the agents page is
       an empty list (no agents yet), not an error.
-- [ ] Repair (Apps & features > Modify > Repair): no reinstall of the
-      database, passwords unchanged.
-- [ ] Upgrade to the 0.1.1 MSI: GLPI services keep running, data unchanged.
+- [ ] GLPI > Setup > General shows time zones usable (setup loaded MariaDB's
+      time zone tables from PHP's database and ran `database:enable_timezones`):
+      `use_timezones = true` in `C:\ProgramData\GLPI\config\config_db.php`.
+- [ ] Repair (Apps & features > Modify > Repair): the GLPI steps run again
+      (`database:update`, not install), passwords unchanged, and glpi-inv - if
+      it was running - is running afterwards.
+- [ ] Upgrade to the 0.1.1 MSI: GLPI services keep running, data unchanged,
+      no re-download ("already present"), and glpi-inv running if it was.
 - [ ] Modify, untick GLPI server: the three services and `C:\Program Files\GLPI`
       are gone, `C:\ProgramData\GLPI` is kept. Tick it again: GLPI comes back
       with the same data and logins.
