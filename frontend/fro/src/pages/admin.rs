@@ -413,6 +413,62 @@ pub fn AdminLdap() -> Element {
                     body: crate::pages::sec::ldap_password_info().0,
                     sections: crate::pages::sec::ldap_password_info().1,
                 }
+                " \u{b7} "
+                InfoButton {
+                    label: Some("Make LDAP - Apache Studio admin passwd".to_string()),
+                    title: "Make LDAP - Apache Studio admin passwd".to_string(),
+                    body: "Recreates cn=admin,ou=services,dc=example,dc=local, the account \
+                           Apache Directory Studio binds as, with a new password. Run it in a \
+                           terminal of your own."
+                        .to_string(),
+                    sections: vec![
+                        InfoSection::new(
+                            "NixOS",
+                            "Deletes the entry, then the script adds it and prints a random \
+                             password once.\n\n\
+                             sudo ldapdelete -Q -Y EXTERNAL -H ldapi:/// \
+                             cn=admin,ou=services,dc=example,dc=local && sudo bash \
+                             ~/nixos-staging/openldap-add-admin.sh",
+                        ),
+                        InfoSection::new(
+                            "Other Linux",
+                            "No script there, so the same three steps by hand; -S asks for \
+                             the new password twice. Needs the olcAccess rules from \
+                             openldap.nix (root over ldapi manages, cn=admin writes).\n\n\
+                             sudo ldapdelete -Q -Y EXTERNAL -H ldapi:/// \
+                             cn=admin,ou=services,dc=example,dc=local\n\n\
+                             printf 'dn: cn=admin,ou=services,dc=example,dc=local\\nobjectClass: \
+                             organizationalRole\\nobjectClass: simpleSecurityObject\\ncn: \
+                             admin\\nuserPassword: {CRYPT}!\\n' | sudo ldapadd -Q -Y EXTERNAL \
+                             -H ldapi:///\n\n\
+                             sudo ldappasswd -Q -Y EXTERNAL -H ldapi:/// -S \
+                             cn=admin,ou=services,dc=example,dc=local",
+                        ),
+                        InfoSection::new(
+                            "Windows",
+                            "No ldapi socket, so bind over the network as the database's \
+                             olcRootDN, which needs an olcRootPW there; -W asks for it. \
+                             admin.ldif holds the four lines of the entry shown under Other \
+                             Linux.\n\n\
+                             ldapdelete -x -H ldap://127.0.0.1 -D <rootDN> -W \
+                             cn=admin,ou=services,dc=example,dc=local\n\n\
+                             ldapadd -x -H ldap://127.0.0.1 -D <rootDN> -W -f admin.ldif\n\n\
+                             ldappasswd -x -H ldap://127.0.0.1 -D <rootDN> -W -S \
+                             cn=admin,ou=services,dc=example,dc=local",
+                        ),
+                    ],
+                }
+                " \u{b7} "
+                InfoButton {
+                    label: Some("Start OpenLdap".to_string()),
+                    title: "Start OpenLdap".to_string(),
+                    body: "Starts Apache Directory Studio from nixpkgs, without installing \
+                           it. Run it in a terminal of your own; it binds as \
+                           cn=admin,ou=services,dc=example,dc=local.\n\n\
+                           nix run nixpkgs#apache-directory-studio"
+                        .to_string(),
+                    sections: vec![],
+                }
             }
             p { class: "text-base-content/60", "Nothing here yet." }
         }
