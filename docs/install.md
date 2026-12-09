@@ -175,6 +175,12 @@ service restarts if it was running, and Linux upgrades run `check-config`
 and show the result. If the history sampler is on, its database tables are
 migrated at the next start (or by `glpi-inv migrate`).
 
+## Backing up and removing
+
+[backup-restore.md](backup-restore.md): what to back up (the env file, and
+the `glpi_inv` schema if it exists), how to remove and restore glpi-inv, and
+how to test a restore without removing anything.
+
 ## Checking downloads
 
 Each release has a `SHA256SUMS` file: `sha256sum -c SHA256SUMS` on Linux,
