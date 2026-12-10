@@ -63,7 +63,10 @@ the finding.
 - [ ] `sc.exe stop glpi-inv` - stops within a few seconds; the log ends
       with `stopped`.
 - [ ] Reboot. The service stays stopped (manual start) - or, after
-      `sc.exe config glpi-inv start= auto`, starts at boot.
+      `sc.exe config glpi-inv start= auto`, starts at boot. With the GLPI
+      server feature: glpi-mariadb, glpi-php and glpi-nginx start on their
+      own and http://localhost:8080/ answers 200. (Passed 2026-12-10,
+      manual start.)
 
 ## 4. Upgrade
 
