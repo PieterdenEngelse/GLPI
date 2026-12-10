@@ -271,8 +271,8 @@ How to install, per platform: [docs/install.md](docs/install.md). Backing up,
 removing and restoring: [docs/backup-restore.md](docs/backup-restore.md).
 
 **Windows status: tested on Windows 11.** The service, its ACLs and the zip
-passed [docs/windows-checklist.md](docs/windows-checklist.md) (all but the
-reboot step); the MSI's "GLPI server" option passed its section 7: install,
+passed [docs/windows-checklist.md](docs/windows-checklist.md), reboot
+included; the MSI's "GLPI server" option passed its section 7: install,
 upgrade, repair, unticking and re-ticking it under Modify, uninstall, and a
 dashboard-only install - GLPI's data and passwords kept throughout, and the
 dashboard logged in to GLPI through both APIs and listing agents. The MSI is built with WiX v5 on Windows
