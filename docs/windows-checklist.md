@@ -14,8 +14,9 @@ the finding.
 ## 0. Before
 
 - [ ] `Get-FileHash glpi-inv-0.1.0-x64.msi` matches the `.sha256` file.
-- [ ] The MSI is unsigned, so SmartScreen may warn ("Windows protected your
-      PC"). Note exactly what it says; signing is plan phase 9.
+- [ ] The MSI is unsigned by choice, so SmartScreen may warn ("Windows
+      protected your PC"). Note exactly what it says. With Smart App Control
+      on, Windows may block it outright; that is expected, not a finding.
 
 ## 1. Install
 
