@@ -154,8 +154,10 @@ Manager).
 
 ## Windows
 
-1. Run `glpi-inv-0.1.0-x64.msi`. It is not signed yet, so SmartScreen
-   warns ("More info" > "Run anyway"). The wizard's feature page has a
+1. Run `glpi-inv-x64.msi`. It is unsigned by choice (no trusted
+   code-signing certificate), so SmartScreen warns ("More info" > "Run
+   anyway"); with Smart App Control on, Windows may refuse it.
+   The wizard's feature page has a
    **GLPI server** box, ticked by default: it also installs GLPI 12 with
    PHP 8.4, MariaDB 11.8 and nginx at http://localhost:8080/ (downloaded
    during setup, about 270 MB, each checked against a pinned sha256 in

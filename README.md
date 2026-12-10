@@ -29,8 +29,12 @@ PC"**, ticked by default.
 
 Then `sc.exe start glpi-inv` and open the Start-menu link "glpi-inv
 dashboard". Details, and what uninstalling keeps:
-[docs/install.md](docs/install.md#windows). The MSI is not signed yet, so
-SmartScreen warns ("More info" > "Run anyway").
+[docs/install.md](docs/install.md#windows).
+
+The MSI is **unsigned, by choice**: a code-signing certificate Windows
+trusts costs money or an approval process, and this project goes without.
+So SmartScreen warns on each new version ("More info" > "Run anyway"), and
+on a PC with Smart App Control on, Windows may refuse to run it at all.
 
 ```
 glpi.nix  glpi-agent.nix  CLIENTS.md              the server
@@ -273,8 +277,8 @@ upgrade, repair, unticking and re-ticking it under Modify, uninstall, and a
 dashboard-only install - GLPI's data and passwords kept throughout, and the
 dashboard logged in to GLPI through both APIs and listing agents. The MSI is built with WiX v5 on Windows
 (`scripts\build-msi.ps1`), because its setup page has a checkbox and wixl,
-which builds on Linux, cannot make dialogs. It is unsigned, so SmartScreen
-will warn.
+which builds on Linux, cannot make dialogs. It is unsigned by choice, so
+SmartScreen warns, and Smart App Control may block it.
 
 Linux packages are tested on Debian 13, Ubuntu 26.04, Fedora 45, openSUSE
 Leap 16 and Arch by `just test-install`; the NixOS module by a VM test,
