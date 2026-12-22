@@ -21,6 +21,7 @@ pub mod sec;
 pub mod setup;
 pub mod status;
 pub mod templates;
+pub mod triggers;
 
 pub use about::About;
 pub use admin::{Admin, AdminAuthorizations, AdminEntities, AdminLdap, AdminProfiles};
@@ -42,3 +43,4 @@ pub use sec::Sec;
 pub use setup::Setup;
 pub use status::Status;
 pub use templates::{TemplateForm, TemplateMessage, TemplateRow, TemplateValues};
+pub use triggers::Triggers;

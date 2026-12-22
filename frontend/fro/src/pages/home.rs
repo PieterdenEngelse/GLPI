@@ -104,6 +104,7 @@ fn blurb(route: &Route) -> &'static str {
         Route::AdminLdap {} => "Why connect GLPI to an LDAP directory.",
         Route::AdminAuthorizations {} => "Which user holds which profile in which entity.",
         Route::Rules {} => "GLPI's rule collections, in the order GLPI runs them, and which can refuse an import.",
+        Route::Triggers {} => "When a field of a GLPI record changes, do something: triggers the swcat plugin runs inside GLPI.",
         Route::Db { .. } => "MariaDB under GLPI: settings, what can be changed, and what a change costs.",
         Route::Php {} => "GLPI's PHP side. Nothing here yet.",
         Route::Netw {} | Route::NetwProxy {} => "This machine's networking, and the proxy in front of GLPI.",

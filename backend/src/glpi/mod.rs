@@ -97,6 +97,7 @@ pub mod sql_builder;
 pub mod sql_reports;
 pub mod swcat_settings;
 pub mod system_status;
+pub mod triggers;
 pub mod vargroup;
 
 /// An OAuth2 access token with the instant it stops being valid.
@@ -412,6 +413,26 @@ impl Client {
             bail!("GLPI PATCH {url} returned {status}: {text}");
         }
         Ok(())
+    }
+
+    /// GET a page of a GLPI plugin (`plugins/<plugin>/<path>`) and its body.
+    /// Used for the swcat trigger test page only, which answers JSON and
+    /// checks a one-time token instead of a GLPI login.
+    pub async fn plugin_page(&self, plugin: &str, path: &str) -> Result<(u16, String)> {
+        let url = format!(
+            "{}/plugins/{plugin}/{}",
+            self.base,
+            path.trim_start_matches('/')
+        );
+        let res = self
+            .http
+            .get(&url)
+            .header("Accept", "application/json")
+            .send()
+            .await
+            .with_context(|| format!("GET {url}"))?;
+        let status = res.status().as_u16();
+        Ok((status, res.text().await.unwrap_or_default()))
     }
 
     pub async fn get(&self, path: &str) -> Result<serde_json::Value> {

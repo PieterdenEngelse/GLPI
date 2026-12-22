@@ -19,6 +19,7 @@ mod reports;
 mod rights;
 mod rules;
 mod service;
+mod triggers;
 mod tuning;
 
 pub use agents::*;
@@ -31,6 +32,7 @@ pub use reports::*;
 pub use rights::*;
 pub use rules::*;
 pub use service::*;
+pub use triggers::*;
 pub use tuning::*;
 
 /// Absolute URL for a backend path, resolved against the page's own origin.

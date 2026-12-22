@@ -68,6 +68,10 @@ pub fn Admin() -> Element {
                 div { class: "rounded-box border border-base-300 bg-base-100 p-3 shadow-sm",
                     Link { class: "link link-primary text-sm font-semibold", to: Route::Rules {}, "Rules" }
                 }
+                div { class: "rounded-box border border-base-300 bg-base-100 p-3 shadow-sm",
+                    Link { class: "link link-primary text-sm font-semibold", to: Route::Triggers {}, "Triggers" }
+                    p { class: "mt-1 text-sm opacity-80", "When a field of a GLPI record changes, do something - the Trigger maker." }
+                }
             }
         }
 

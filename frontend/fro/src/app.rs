@@ -14,6 +14,7 @@ use crate::pages::{
     Inv, InvGeneral, InvHardware, InvIcons, InvNetwork, InvRefused, InvSoftware, Logs, Netw,
     NetwProxy, PageNotFound, Perf, PerfHistory, PerfNginx, PerfPhp, Php, Reports, Rights, Rules,
     Screens, Sec, Setup, Status, TemplateForm, TemplateMessage, TemplateRow, TemplateValues,
+    Triggers,
 };
 use dioxus::prelude::*;
 use dioxus_router::{use_route, Outlet, Routable, Router};
@@ -92,6 +93,9 @@ pub enum Route {
         // then a header page of its own.
         #[route("/admin/rules")]
         Rules {},
+        // Under Admin beside Rules: the Trigger maker (swcat plugin triggers).
+        #[route("/admin/triggers")]
+        Triggers {},
         // Two arguments: the page strip and the one strip inside it. The
         // sub-strips on Maria and api-read are in different tabs, so they
         // never both apply and can share `sub`. The third level - Rsql's own
@@ -190,6 +194,7 @@ impl Route {
             Route::InvIcons {} => "Icons",
             Route::Rights { .. } => "Rights",
             Route::Rules {} => "Rules",
+            Route::Triggers {} => "Triggers",
             Route::Db { .. } => "DB",
             Route::Php {} => "PHP",
             Route::Netw {} => "Netw",

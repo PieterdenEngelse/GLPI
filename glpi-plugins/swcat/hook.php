@@ -67,11 +67,31 @@ function plugin_swcat_dashboard_cards($cards = null)
 }
 
 /**
- * ITEM_UPDATE on Computer: restore the status a stale-agent action set, once
- * the agent reports again. Off unless switched on - see inc/status_restore.php.
+ * ITEM_UPDATE, for Computer and every itemtype with a trigger (setup.php).
+ * On a Computer: restore the status a stale-agent action set, once the agent
+ * reports again - off unless switched on, see inc/status_restore.php. Then
+ * glpi-inv's triggers for the itemtype, see inc/triggers.php.
  */
-function plugin_swcat_computer_updated(Computer $computer): void
+function plugin_swcat_item_updated(CommonDBTM $item): void
 {
-    require_once __DIR__ . '/inc/status_restore.php';
-    swcat_restore_status_on_inventory($computer);
+    if ($item instanceof Computer) {
+        require_once __DIR__ . '/inc/status_restore.php';
+        swcat_restore_status_on_inventory($item);
+    }
+    require_once __DIR__ . '/inc/triggers.php';
+    swcat_triggers_fire($item, 'update');
+}
+
+/** ITEM_ADD for itemtypes with a trigger. */
+function plugin_swcat_item_added(CommonDBTM $item): void
+{
+    require_once __DIR__ . '/inc/triggers.php';
+    swcat_triggers_fire($item, 'add');
+}
+
+/** ITEM_PURGE for itemtypes with a trigger. */
+function plugin_swcat_item_purged(CommonDBTM $item): void
+{
+    require_once __DIR__ . '/inc/triggers.php';
+    swcat_triggers_fire($item, 'purge');
 }

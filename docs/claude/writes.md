@@ -96,6 +96,35 @@ Nothing until 2026-11-15. Every write path, and the flag that gates it:
   table answers 409.
   `GET` of the same path reads and has no flag.
 
+- **The Trigger maker** (2026-12-21, Admin > Triggers, `backend/src/glpi/triggers.rs`,
+  `backend/src/api/triggers.rs`). A trigger is a ROW, never generated PHP:
+  `glpi_plugin_swcat_triggers` (itemtype, field, on_event update/add/purge,
+  condition, action log/set_field/followup/webhook, is_active), run inside GLPI
+  by swcat's `inc/triggers.php` from GLPI's own item hooks, which `setup.php`
+  registers per request for every itemtype with an active trigger (GLPI 12
+  matches item hooks by exact class, no wildcard: Plugin::doHook). Runs go to
+  `glpi_plugin_swcat_trigger_log`. Both tables are the plugin's, made by it on
+  the first GLPI request after its code lands; this app never creates them.
+  - `POST /api/triggers`, `PATCH`/`DELETE /api/triggers/{id}` -
+    `GLPI_INV_TRIGGER_WRITES`: rows in the plugin's two tables, nothing else.
+    New triggers are saved switched off.
+  - `POST /api/triggers/{id}/test` - `GLPI_INV_TRIGGER_TESTS`, its own flag
+    because it changes GLPI data: writes a one-time token (60 s, deleted on
+    first use) into `glpi_plugin_swcat_settings`, then calls swcat's
+    `front/trigger_test.php`, which GLPI's firewall lets through without a
+    login (`Firewall::addPluginStrategyForLegacyScripts`, STRATEGY_NO_CHECK)
+    and which checks the token itself. With GLPI's own classes it adds one
+    test item, changes the field, checks a log-only copy of the trigger fired,
+    and purges the item and the copy - the real action never runs in a test.
+  - What the plugin's actions write, at run time, inside GLPI: `set_field`
+    through `$item->update()` (with `is_dynamic` for an inventoried asset -
+    see Field locks below), `followup` through `ITILFollowup::add()`. Never
+    SQL into GLPI's tables.
+  - OS-independent: rows plus one HTTP request to GLPI; nothing in
+    `platform.rs`. Code lands in GLPI like any swcat change: a NixOS rebuild
+    here (`/etc/nixos/glpi-plugins/swcat` is the copy glpi.nix builds from),
+    elsewhere copying the plugin folder into GLPI's plugins directory.
+
 All flags are off by default, and a new write path gets a **new** flag rather
 than a widening of an existing one. `POST /api/mariadb/engine` and its
 `GLPI_INV_ENGINE_WRITES` existed for part of 2026-11-14 — see

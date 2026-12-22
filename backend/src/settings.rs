@@ -142,6 +142,8 @@ pub static SETTINGS: &[Setting] = &[
     s("GLPI_INV_SQL_REPORT_WRITES", Flag, None, All, "Saved SQL reports may be created, changed, deleted."),
     s("GLPI_INV_RULE_RUNNER_WRITES", Flag, None, All, "Rule runner may change GLPI asset data through the API."),
     s("GLPI_INV_SWCAT_SETTINGS_WRITES", Flag, None, All, "swcat plugin settings (status-restore hook) may be written."),
+    s("GLPI_INV_TRIGGER_WRITES", Flag, None, All, "Trigger maker may create, switch and delete triggers (swcat plugin rows)."),
+    s("GLPI_INV_TRIGGER_TESTS", Flag, None, All, "Trigger maker may test a trigger: adds, changes and purges a test item in GLPI."),
     s("GLPI_INV_SERVICE_RESTART", Flag, None, Linux, "Home page may restart glpi-inv.service."),
     s("GLPI_INV_DB_RESTART", Flag, None, Linux, "Maria page may run db-restart.sh (asks polkit)."),
     s("GLPI_INV_TEST_DB_COPY", Flag, None, Linux, "Copy GLPI's database to the test server (port 3307)."),

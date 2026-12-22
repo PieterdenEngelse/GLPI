@@ -225,6 +225,7 @@ pub fn is_active(dest: &Route, current: &Route) -> bool {
                 | Route::AdminLdap {}
                 | Route::AdminAuthorizations {}
                 | Route::Rules {}
+                | Route::Triggers {}
         ),
         Route::Inv {} => matches!(
             current,
@@ -290,7 +291,8 @@ pub fn children(current: &Route) -> Vec<Node> {
         | Route::AdminProfiles {}
         | Route::AdminLdap {}
         | Route::AdminAuthorizations {}
-        | Route::Rules {} => vec![
+        | Route::Rules {}
+        | Route::Triggers {} => vec![
             leaf(
                 Route::AdminEntities {},
                 "Entities",
@@ -312,6 +314,11 @@ pub fn children(current: &Route) -> Vec<Node> {
                 matches!(current, Route::AdminAuthorizations {}),
             ),
             leaf(Route::Rules {}, "Rules", matches!(current, Route::Rules {})),
+            leaf(
+                Route::Triggers {},
+                "Triggers",
+                matches!(current, Route::Triggers {}),
+            ),
         ],
         Route::Rights { tab } => tabs_of(&RIGHTS_TABS, tab, |name| Route::Rights {
             tab: name.to_string(),

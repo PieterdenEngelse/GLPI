@@ -48,6 +48,7 @@ mod reports;
 mod rights;
 mod rules;
 mod service;
+mod triggers;
 mod tuning;
 
 use agents::*;
@@ -154,6 +155,10 @@ pub struct AppState {
     pub rule_runner_writes: bool,
     /// config::Config::swcat_settings_writes.
     pub swcat_settings_writes: bool,
+    /// config::Config::trigger_writes.
+    pub trigger_writes: bool,
+    /// config::Config::trigger_tests.
+    pub trigger_tests: bool,
     pub stale_agent_state: Option<i64>,
     pub stale_agent_days: i64,
 
@@ -269,6 +274,14 @@ pub fn router(state: Arc<AppState>) -> Router {
             "/api/rules/restore-hook",
             get(restore_hook_settings).post(set_restore_hook),
         )
+        .route("/api/triggers/catalog", get(triggers::catalog))
+        .route("/api/triggers/log", get(triggers::log))
+        .route("/api/triggers", get(triggers::list).post(triggers::create))
+        .route(
+            "/api/triggers/{id}",
+            axum::routing::patch(triggers::switch).delete(triggers::delete),
+        )
+        .route("/api/triggers/{id}/test", post(triggers::test))
         .route("/api/hardware", get(hardware))
         .route("/api/software", get(software))
         .route("/api/network", get(network))

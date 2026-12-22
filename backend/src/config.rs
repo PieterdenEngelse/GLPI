@@ -212,6 +212,16 @@ pub struct Config {
     /// consent from saving a report. See docs/claude/writes.md.
     pub swcat_settings_writes: bool,
 
+    /// Whether the Trigger maker may write triggers: rows in the swcat
+    /// plugin's own glpi_plugin_swcat_triggers, which its hooks then run
+    /// inside GLPI. Its own flag. See docs/claude/writes.md.
+    pub trigger_writes: bool,
+
+    /// Whether the Trigger maker may test a trigger: the plugin's test page
+    /// adds, changes and purges one test item in GLPI with GLPI's own classes.
+    /// A different act of consent from saving a trigger, so its own flag.
+    pub trigger_tests: bool,
+
     /// The status (`glpi_states.id`) the stale-agent rule sets. Unset means
     /// the rule has nowhere to go and cannot be applied, flag or not - this
     /// app does not invent a status in GLPI's dropdown.
@@ -339,6 +349,8 @@ impl Config {
             sql_report_writes: enabled("GLPI_INV_SQL_REPORT_WRITES"),
             rule_runner_writes: enabled("GLPI_INV_RULE_RUNNER_WRITES"),
             swcat_settings_writes: enabled("GLPI_INV_SWCAT_SETTINGS_WRITES"),
+            trigger_writes: enabled("GLPI_INV_TRIGGER_WRITES"),
+            trigger_tests: enabled("GLPI_INV_TRIGGER_TESTS"),
             stale_agent_state: var("GLPI_INV_RULE_STALE_AGENT_STATE")
                 .and_then(|v| v.trim().parse().ok())
                 .filter(|id: &i64| *id > 0),

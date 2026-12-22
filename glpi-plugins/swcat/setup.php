@@ -57,8 +57,34 @@ function plugin_init_swcat()
     // Registered always, cheap when off: one cached settings read per request,
     // and only on Computer updates. See inc/status_restore.php.
     $PLUGIN_HOOKS[\Glpi\Plugin\Hooks::ITEM_UPDATE]['swcat'] = [
-        'Computer' => 'plugin_swcat_computer_updated',
+        'Computer' => 'plugin_swcat_item_updated',
     ];
+
+    // glpi-inv's triggers (inc/triggers.php): GLPI calls an item hook only for
+    // the itemtypes it is registered under (Plugin::doHook matches the class
+    // exactly - no wildcard), so register one for every itemtype that has an
+    // active trigger, read once per request - the same mechanism as the menu
+    // entries below. A new trigger row works on the next request, no rebuild.
+    global $DB;
+    if (isset($DB) && $DB->connected) {
+        require_once __DIR__ . '/inc/triggers.php';
+        foreach (array_keys(swcat_triggers_active($DB)) as $itemtype) {
+            $PLUGIN_HOOKS[\Glpi\Plugin\Hooks::ITEM_UPDATE]['swcat'][$itemtype] = 'plugin_swcat_item_updated';
+            $PLUGIN_HOOKS[\Glpi\Plugin\Hooks::ITEM_ADD]['swcat'][$itemtype]    = 'plugin_swcat_item_added';
+            $PLUGIN_HOOKS[\Glpi\Plugin\Hooks::ITEM_PURGE]['swcat'][$itemtype]  = 'plugin_swcat_item_purged';
+        }
+    }
+    // The trigger test page answers glpi-inv without a GLPI login; it checks a
+    // one-time token instead (front/trigger_test.php). An older GLPI
+    // has no Firewall class: there plugin pages need no such declaration, and
+    // an unguarded call would take every GLPI page down.
+    if (method_exists('\Glpi\Http\Firewall', 'addPluginStrategyForLegacyScripts')) {
+        \Glpi\Http\Firewall::addPluginStrategyForLegacyScripts(
+            'swcat',
+            '#^/front/trigger_test\.php$#',
+            \Glpi\Http\Firewall::STRATEGY_NO_CHECK
+        );
+    }
 
     // Adds an entry to Tools > Reports, beside the eight built-ins.
     //
@@ -116,6 +142,8 @@ function plugin_swcat_ensure_settings(): void
     require_once __DIR__ . '/inc/status_restore.php';
     try {
         swcat_settings_ensure_table($DB);
+    require_once __DIR__ . '/inc/triggers.php';
+    swcat_triggers_ensure_tables($DB);
     } catch (\Throwable $e) {
         // Same rule as the menu entries above: never take GLPI's pages down.
     }
@@ -199,6 +227,12 @@ function plugin_swcat_uninstall()
     }
     if ($DB->tableExists('glpi_plugin_swcat_settings')) {
         $DB->doQuery("DROP TABLE `glpi_plugin_swcat_settings`");
+    }
+    // glpi-inv's triggers and their log.
+    foreach (['glpi_plugin_swcat_triggers', 'glpi_plugin_swcat_trigger_log'] as $t) {
+        if ($DB->tableExists($t)) {
+            $DB->doQuery("DROP TABLE `$t`");
+        }
     }
 
     return true;
