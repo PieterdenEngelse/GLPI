@@ -8,7 +8,7 @@
 # tried or not. This makes the copy a decision made after seeing its effect:
 #
 #   1. copies /etc/nixos to a temp dir twice - "live" and "candidate"
-#   2. puts the repo's glpi.nix, glpi-icon-*.{js,css} and glpi-plugins/ into
+#   2. puts the repo's glpi.nix, local-ca.nix, glpi-icon-*.{js,css} and glpi-plugins/ into
 #      the candidate, exactly as a copy would
 #   3. evaluates both and compares what the module decides: the GLPI package,
 #      MariaDB's settings, the GLPI tmpfiles rules, the nginx virtual hosts
@@ -49,7 +49,7 @@ done
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 live_dir="${NIXOS_DIR:-/etc/nixos}"
 host="${NIXOS_HOST:-nixos}"
-files=(glpi.nix glpi-icon-relations.js glpi-icon-aliases.css glpi-plugins)
+files=(glpi.nix local-ca.nix glpi-icon-relations.js glpi-icon-aliases.css glpi-plugins)
 
 # The dashboard's tuning files, as its own env file names them - the same
 # paths the backend writes. Only the two path variables are read, not the

@@ -211,6 +211,9 @@ let
   '';
 in
 {
+  # The box's local CA signs GLPI's certificate (see glpi-cert below).
+  imports = [ ./local-ca.nix ];
+
   options.services.glpi = {
     enable = lib.mkEnableOption "GLPI asset management and service desk";
 
@@ -259,10 +262,20 @@ in
         type = lib.types.path;
         default = "/var/lib/glpi-tls";
         description = ''
-          Where the self-signed certificate and its key are generated.
-          Deliberately NOT in the Nix store: everything there is
-          world-readable, which is fine for the certificate and unacceptable
-          for the private key.
+          Where GLPI's server certificate and its key are kept. Deliberately
+          NOT in the Nix store: everything there is world-readable, which is
+          fine for the certificate and unacceptable for the private key.
+        '';
+      };
+
+      caFile = lib.mkOption {
+        type = lib.types.path;
+        default = "/var/lib/local-ca/ca.pem";
+        readOnly = true;
+        description = ''
+          The trust anchor to hand every client: the box's local CA
+          (./local-ca.nix), which signs GLPI's certificate. Not the server
+          certificate itself - that is renewed on its own, the CA is not.
         '';
       };
     };
@@ -528,44 +541,69 @@ in
     # The certificate is generated AT RUNTIME, not in a derivation. Anything
     # built by Nix lands in /nix/store, which is world-readable - fine for the
     # certificate, fatal for the private key. So a oneshot unit creates both
-    # under lan.tlsDir on first boot and leaves them alone afterwards.
+    # under lan.tlsDir.
+    #
+    # It is a SERVER certificate signed by the box's local CA (CA:FALSE,
+    # serverAuth), not a self-signed one. The old self-signed certificate was
+    # CA:TRUE and the server's own at once: curl and the agent accepted that,
+    # rustls - glpi-inv's TLS library - refuses it (CaUsedAsEndEntity).
+    # Clients now trust the CA (lan.caFile), so this certificate can be
+    # re-issued without touching them: when missing, when not signed by the
+    # current CA (which also replaces the old self-signed one), or within 30
+    # days of expiry - checked on every boot and every switch.
     #
     # before = nginx: nginx refuses to start when ssl_certificate points at a
     # file that does not exist, so on the very first boot the ordering is the
     # difference between a working server and a failed unit.
     systemd.services.glpi-cert = lib.mkIf cfg.lan.enable {
-      description = "Generate GLPI's self-signed TLS certificate";
+      description = "Issue GLPI's TLS certificate from the local CA";
       wantedBy = [ "multi-user.target" ];
+      requires = [ "local-ca.service" ];
+      after = [ "local-ca.service" ];
       before = [ "nginx.service" ];
       serviceConfig = {
         Type = "oneshot";
         RemainAfterExit = true;
       };
+      path = [ pkgs.openssl pkgs.coreutils pkgs.systemd ];
       script = ''
         set -eu
         dir=${cfg.lan.tlsDir}
+        ca=$(dirname ${cfg.lan.caFile})
         install -d -m 0755 "$dir"
 
-        # Generate only when missing - regenerating on every boot would
-        # invalidate the copy already distributed to every client.
-        if [ -f "$dir/cert.pem" ] && [ -f "$dir/key.pem" ]; then
-          echo "certificate already present, leaving it alone"
+        if [ -f "$dir/cert.pem" ] && [ -f "$dir/key.pem" ] \
+           && openssl verify -CAfile "$ca/ca.pem" "$dir/cert.pem" >/dev/null 2>&1 \
+           && openssl x509 -in "$dir/cert.pem" -noout -checkend 2592000 >/dev/null; then
+          echo "certificate valid, leaving it alone"
         else
-
-        # 10 years: this is a self-signed cert for a home LAN, and an expiry
-        # would break every agent at once with an error that looks nothing
-        # like "your certificate ran out".
-        #
-        # subjectAltName is NOT optional. Browsers and the agent's OpenSSL
-        # both ignore CN entirely and match on SAN only, so a cert with just
-        # a CN is rejected by everything that reads it.
-          ${pkgs.openssl}/bin/openssl req -x509 -newkey rsa:4096 -sha256 \
-            -days 3650 -nodes \
-            -keyout "$dir/key.pem" -out "$dir/cert.pem" \
-            -subj "/CN=${cfg.hostname}" \
-            -addext "subjectAltName=DNS:${cfg.hostname},DNS:${config.networking.hostName}" \
-            -addext "basicConstraints=critical,CA:TRUE" \
-            -addext "keyUsage=critical,digitalSignature,keyEncipherment,keyCertSign"
+          umask 077
+          # subjectAltName is NOT optional. Browsers and the agent's OpenSSL
+          # both ignore CN entirely and match on SAN only.
+          openssl req -new -newkey rsa:3072 -sha256 -nodes \
+            -keyout "$dir/key.pem.new" -out "$dir/req.pem" \
+            -subj "/CN=${cfg.hostname}"
+          printf '%s\n' \
+            "basicConstraints=critical,CA:FALSE" \
+            "keyUsage=critical,digitalSignature,keyEncipherment" \
+            "extendedKeyUsage=serverAuth" \
+            "subjectAltName=DNS:${cfg.hostname},DNS:${config.networking.hostName}" \
+            > "$dir/ext.cnf"
+          # 825 days, renewed automatically 30 days before the end.
+          openssl x509 -req -in "$dir/req.pem" -sha256 -days 825 \
+            -CA "$ca/ca.pem" -CAkey "$ca/ca-key.pem" -CAcreateserial \
+            -CAserial "$dir/ca.srl" -extfile "$dir/ext.cnf" \
+            -out "$dir/cert.pem.new"
+          mv "$dir/key.pem.new" "$dir/key.pem"
+          mv "$dir/cert.pem.new" "$dir/cert.pem"
+          rm -f "$dir/req.pem" "$dir/ext.cnf"
+          # A running nginx keeps the old certificate until reloaded. At
+          # boot it is not running yet (this unit is ordered before it);
+          # --no-block, because waiting here for a job ordered after this
+          # unit would deadlock.
+          if systemctl is-active --quiet nginx; then
+            systemctl reload --no-block nginx
+          fi
         fi
 
         # Enforced on EVERY run, deliberately outside the branch above.
@@ -574,8 +612,8 @@ in
         # only fixed permissions it had just created would leave such a
         # key unreadable by nginx forever.
 
-        # cert.pem is handed to every client as its trust anchor, so it is
-        # readable by all.
+        # cert.pem is public, like every server certificate; clients are
+        # handed the CA, lan.caFile, not this file.
         chmod 0644 "$dir/cert.pem"
 
         # key.pem is 0640 root:nginx, NOT 0600 root. The obvious reasoning -
